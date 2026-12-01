@@ -8,7 +8,7 @@ interface PosQrRequest {
 }
 
 async function request<T>(input: PosQrRequest): Promise<T> {
-  const response = await fetch('/api/pos-paystack-qr', {
+  const response = await fetch('/api/integrations?action=pos_paystack_qr', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(input),

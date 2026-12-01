@@ -45,6 +45,11 @@ export default async function handler(request: ApiRequest, response: ApiResponse
       try { action = new URL(request.url, 'https://adimat.invalid').searchParams.get('action') || ''; }
       catch { /* An absent or malformed URL falls through to the legacy handler. */ }
     }
+    if (request.method === 'POST' && action === 'pos_paystack_qr') {
+      const { handlePosPaystackQr } = await import('../src/server/posPaystackQr.js');
+      await handlePosPaystackQr(request, response);
+      return;
+    }
     if (request.method === 'POST' && (action === 'notification_list' || action === 'notification_read')) {
       const input = requestBody(request.body);
       const storeId = typeof input.store_id === 'string' ? input.store_id : '';
