@@ -50,7 +50,7 @@ function decodeBase64Url(value: string): Buffer { return Buffer.from(value.repla
 function encodeBase64Url(value: Buffer): string { return value.toString('base64url'); }
 function hmac(key: Buffer, data: Buffer): Buffer { return createHmac('sha256', key).update(data).digest(); }
 function hkdfExpand(prk: Buffer, info: Buffer, length: number): Buffer {
-  let block = Buffer.alloc(0); let output = Buffer.alloc(0); let counter = 1;
+  let block: Buffer<ArrayBufferLike> = Buffer.alloc(0); let output: Buffer<ArrayBufferLike> = Buffer.alloc(0); let counter = 1;
   while (output.length < length) {
     block = hmac(prk, Buffer.concat([block, info, Buffer.from([counter])]));
     output = Buffer.concat([output, block]); counter += 1;
@@ -238,7 +238,8 @@ export async function handleIntegrations(request: ApiRequest, response: ApiRespo
     const input = bodyObject(request.body || {});
     if (action === 'sitemap') {
       if (request.method !== 'GET') throw Object.assign(new Error('Use GET for the sitemap.'), { statusCode: 405 });
-      if (!response.send) throw new Error('Sitemap response is unavailable.');
+      const send = response.send;
+      if (!send) throw new Error('Sitemap response is unavailable.');
       const host = one(request.headers['x-forwarded-host']) || one(request.headers.host);
       if (!host || /[\s/\\]/.test(host)) throw new Error('Could not determine the public site address.');
       const forwardedProto = one(request.headers['x-forwarded-proto']);
@@ -252,7 +253,9 @@ export async function handleIntegrations(request: ApiRequest, response: ApiRespo
       }).join('');
       response.setHeader('Content-Type', 'application/xml; charset=utf-8');
       response.setHeader('Cache-Control', 'public, max-age=300, s-maxage=300');
-      response.status(200).send(`<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">${urls}</urlset>`); return;
+      response.status(200);
+      send.call(response, `<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">${urls}</urlset>`);
+      return;
     }
     if (!action || action === 'manage' || action === 'retry-webhooks') throw Object.assign(new Error('This endpoint is not available.'), { statusCode: 410 });
     const allowedActions = ['sitemap', 'emit', 'notification_list', 'notification_read', 'push_subscribe', 'push_unsubscribe', 'sync_failed', 'debt_reminder_due'];

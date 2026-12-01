@@ -5646,8 +5646,6 @@ export async function syncFromSupabase(opts?: {
             ? row.qr_payment_method
             : undefined,
           qr_expires_at: typeof row.qr_expires_at === 'string' ? row.qr_expires_at : null,
-          gift_card_amount: 'gift_card_amount' in row ? Number(row.gift_card_amount) || 0 : undefined,
-          gift_card_code: 'gift_card_code' in row ? String(row.gift_card_code || '') : undefined,
           tax_breakdown_json: 'tax_breakdown_json' in row
             ? (typeof row.tax_breakdown_json === 'string' ? row.tax_breakdown_json : JSON.stringify(row.tax_breakdown_json ?? []))
             : undefined,
