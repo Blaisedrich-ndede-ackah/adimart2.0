@@ -40,7 +40,11 @@ interface ApiResponse {
 export default async function handler(request: ApiRequest, response: ApiResponse): Promise<void> {
   try {
     const actionValue = request.query?.action;
-    const action = Array.isArray(actionValue) ? actionValue[0] || '' : actionValue || '';
+    let action = Array.isArray(actionValue) ? actionValue[0] || '' : actionValue || '';
+    if (!action && request.url) {
+      try { action = new URL(request.url, 'https://adimat.invalid').searchParams.get('action') || ''; }
+      catch { /* An absent or malformed URL falls through to the legacy handler. */ }
+    }
     if (request.method === 'POST' && (action === 'notification_list' || action === 'notification_read')) {
       const input = requestBody(request.body);
       const storeId = typeof input.store_id === 'string' ? input.store_id : '';
@@ -74,7 +78,7 @@ export default async function handler(request: ApiRequest, response: ApiResponse
       response.status(200).json({ ok: true });
       return;
     }
-    const { handleIntegrations } = await import('../src/server/integrations');
+    const { handleIntegrations } = await import('../src/server/integrations.js');
     await handleIntegrations(request, response);
   } catch (error) {
     console.error('[api/integrations] Unhandled request failure:', error);
