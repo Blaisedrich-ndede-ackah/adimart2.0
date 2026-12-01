@@ -21,8 +21,11 @@ function database(): SupabaseClient {
   const rawUrl = env(process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL);
   const key = env(process.env.SUPABASE_SERVICE_ROLE_KEY);
   if (!rawUrl || !key) throw new Error('Paystack QR checkout is not configured on the server.');
-  const url = /^https?:\/\//i.test(rawUrl) ? rawUrl : `https://${rawUrl}`;
-  return createClient(url, key, { auth: { persistSession: false, autoRefreshToken: false } });
+  const parsed = new URL(/^https?:\/\//i.test(rawUrl) ? rawUrl : `https://${rawUrl}`);
+  const projectPath = parsed.pathname
+    .replace(/\/(rest|auth|storage|realtime|functions)\/v1(\/.*)?$/i, '')
+    .replace(/\/+$/, '');
+  return createClient(`${parsed.origin}${projectPath}`, key, { auth: { persistSession: false, autoRefreshToken: false } });
 }
 
 function inputBody(value: unknown): Record<string, unknown> {
