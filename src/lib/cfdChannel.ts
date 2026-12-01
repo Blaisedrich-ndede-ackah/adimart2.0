@@ -31,6 +31,10 @@ export type CfdMessage =
       };
     }
   | { type: 'PaymentStarted' }
+  | {
+      type: 'PaystackQrStarted';
+      payload: { authorizationUrl: string; amount: number; currency: string; reference: string; expiresAt: string };
+    }
   | { type: 'PaymentSuccess'; payload?: CfdReceiptPayload }
   | { type: 'PaymentFailed' }
   | { type: 'Reset' }
@@ -78,6 +82,13 @@ function isCfdMessage(value: unknown): value is CfdMessage {
     case 'Reset':
     case 'DisplayReady':
       return true;
+    case 'PaystackQrStarted': {
+      if (!message.payload || typeof message.payload !== 'object') return false;
+      const payload = message.payload as Record<string, unknown>;
+      return typeof payload.authorizationUrl === 'string' && payload.authorizationUrl.startsWith('https://checkout.paystack.com/') &&
+        typeof payload.amount === 'number' && typeof payload.currency === 'string' &&
+        typeof payload.reference === 'string' && typeof payload.expiresAt === 'string';
+    }
     case 'PaymentSuccess': {
       if (message.payload === undefined) return true;
       if (!message.payload || typeof message.payload !== 'object') return false;

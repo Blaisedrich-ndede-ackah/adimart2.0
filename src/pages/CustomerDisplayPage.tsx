@@ -25,12 +25,16 @@ export default function CustomerDisplayPage() {
   const [customMessage, setCustomMessage] = useState('');
   const [receipt, setReceipt] = useState<CfdReceiptPayload | null>(null);
   const [receiptQr, setReceiptQr] = useState('');
+  const [paystackQr, setPaystackQr] = useState<Extract<CfdMessage, { type: 'PaystackQrStarted' }>['payload'] | null>(null);
+  const [paystackQrImage, setPaystackQrImage] = useState('');
+  const [paystackQrSecondsLeft, setPaystackQrSecondsLeft] = useState(0);
   const money = useCallback((amount: number) => formatStoreMoney(amount, cart.currency, language), [cart.currency, language]);
 
   const handleMessage = useCallback((message: CfdMessage) => {
     switch (message.type) {
       case 'CartUpdated':
         setCart(message.payload);
+        setPaystackQr(null);
         setStatus((previous) => message.payload.items.length > 0
           ? 'active'
           : previous === 'processing' || previous === 'success' ? previous : 'empty');
@@ -40,22 +44,36 @@ export default function CustomerDisplayPage() {
       case 'PaymentStarted':
         setReceipt(null);
         setReceiptQr('');
+        setPaystackQr(null);
+        setPaystackQrImage('');
+        setStatus('processing');
+        setCustomMessage('');
+        break;
+      case 'PaystackQrStarted':
+        setReceipt(null);
+        setReceiptQr('');
+        setPaystackQr(message.payload);
         setStatus('processing');
         setCustomMessage('');
         break;
       case 'PaymentSuccess':
         setReceipt(message.payload || null);
+        setPaystackQr(null);
         setStatus('success');
         setCart(emptyCart);
         break;
       case 'PaymentFailed':
         setReceipt(null);
+        setPaystackQr(null);
+        setPaystackQrImage('');
         setStatus('failed');
         break;
       case 'Reset':
         setCart(emptyCart);
         setReceipt(null);
         setReceiptQr('');
+        setPaystackQr(null);
+        setPaystackQrImage('');
         setStatus('empty');
         setCustomMessage('');
         break;
@@ -84,6 +102,26 @@ export default function CustomerDisplayPage() {
       .catch(() => { if (active) setReceiptQr(''); });
     return () => { active = false; };
   }, [receipt?.qrPayload]);
+
+  useEffect(() => {
+    let active = true;
+    if (!paystackQr?.authorizationUrl) {
+      setPaystackQrImage('');
+      return () => { active = false; };
+    }
+    void QRCode.toDataURL(paystackQr.authorizationUrl, { width: 480, margin: 2, errorCorrectionLevel: 'H' })
+      .then((dataUrl) => { if (active) setPaystackQrImage(dataUrl); })
+      .catch(() => { if (active) setPaystackQrImage(''); });
+    return () => { active = false; };
+  }, [paystackQr?.authorizationUrl]);
+
+  useEffect(() => {
+    if (!paystackQr) return;
+    const update = () => setPaystackQrSecondsLeft(Math.max(0, Math.ceil((new Date(paystackQr.expiresAt).getTime() - Date.now()) / 1000)));
+    update();
+    const timer = window.setInterval(update, 1000);
+    return () => window.clearInterval(timer);
+  }, [paystackQr]);
 
   const statusText = customMessage || (status === 'empty' ? t('cfd.emptyCart')
     : status === 'processing' ? t('cfd.processing')
@@ -174,6 +212,15 @@ export default function CustomerDisplayPage() {
                 <div className="ml-auto flex max-w-xl items-center justify-between gap-4 text-sm text-slate-500 sm:text-base"><span>{t('cfd.subtotal')}</span><span className="tabular-nums">{money(cart.subtotal)}</span></div>
                 <div className="ml-auto mt-2 flex max-w-xl items-center justify-between gap-4 text-2xl font-bold text-slate-900 sm:mt-3 sm:text-4xl"><span>{t('cfd.total')}</span><span className="tabular-nums">{money(cart.total)}</span></div>
               </div>
+              {paystackQr && (
+                <div className="border-t border-blue-100 bg-blue-50 px-5 py-6 text-center sm:px-8 sm:py-8">
+                  <h3 className="text-xl font-bold text-blue-950 sm:text-2xl">Scan to pay with Paystack</h3>
+                  <p className="mt-1 text-sm text-blue-800">Pay {formatStoreMoney(paystackQr.amount, paystackQr.currency, language)} securely through Paystack.</p>
+                  {paystackQrImage ? <img src={paystackQrImage} alt="Scan to open Paystack checkout" className="mx-auto mt-4 h-56 w-56 rounded-2xl border border-blue-100 bg-white p-2 shadow-sm sm:h-72 sm:w-72" /> : <div className="mx-auto mt-4 flex h-56 w-56 items-center justify-center rounded-2xl bg-white sm:h-72 sm:w-72"><QrCode className="h-12 w-12 animate-pulse text-blue-700" /></div>}
+                  <p className="mt-3 break-all font-mono text-xs text-blue-900">Reference: {paystackQr.reference}</p>
+                  <p className="mt-1 text-xs text-blue-800">QR expires in {Math.floor(paystackQrSecondsLeft / 60)}:{String(paystackQrSecondsLeft % 60).padStart(2, '0')}</p>
+                </div>
+              )}
             </div>
           )}
         </section>

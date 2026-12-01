@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
+import { Bar, BarChart, CartesianGrid, Cell, Pie, PieChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import {
   Package, AlertTriangle, TrendingDown, DollarSign, Coins,
   Plus, Search, ArrowUpDown, Edit, Trash2, ToggleLeft, ToggleRight, Tags,
@@ -32,6 +33,7 @@ import { downloadInventoryCsv, downloadInventoryPdf } from '@/lib/inventoryExpor
 import { calculateInventoryForecast, exportInventoryForecastCsv, type ForecastWindow, type InventoryForecastRow } from '@/lib/inventoryForecast';
 
 type SortMode = 'recent' | 'alpha' | 'stock-low' | 'stock-high';
+type ForecastView = 'list' | 'bar' | 'pie';
 type InventorySection = 'products' | 'tools' | 'restock' | 'forecast';
 
 export default function InventoryPage({
@@ -64,9 +66,15 @@ export default function InventoryPage({
   const [highlightedProductId, setHighlightedProductId] = useState<string | null>(null);
   const [section, setSection] = useState<InventorySection>('products');
   const [forecastWindow, setForecastWindow] = useState<ForecastWindow>(30);
+  const [forecastView, setForecastView] = useState<ForecastView>('list');
   const [forecastRows, setForecastRows] = useState<InventoryForecastRow[]>([]);
   const [forecastLoading, setForecastLoading] = useState(false);
   const [forecastError, setForecastError] = useState('');
+  const forecastRiskCounts = [
+    { name: 'Urgent', value: forecastRows.filter((row) => row.risk === 'urgent').length, color: '#dc2626' },
+    { name: 'Watch', value: forecastRows.filter((row) => row.risk === 'watch').length, color: '#d97706' },
+    { name: 'Healthy', value: forecastRows.filter((row) => row.risk === 'low').length, color: '#059669' },
+  ].filter((entry) => entry.value > 0);
   const [showManageCategories, setShowManageCategories] = useState(false);
   const [showExportMenu, setShowExportMenu] = useState(false);
   const [exportStatus, setExportStatus] = useState('');
@@ -595,6 +603,9 @@ export default function InventoryPage({
                 <p className="text-xs text-slate-500">Calculated on this device from completed sales and open purchase orders.</p>
               </div>
               <div className="flex items-center gap-2">
+                <select aria-label="Forecast display" value={forecastView} onChange={(event) => setForecastView(event.target.value as ForecastView)} className="rounded-lg border border-slate-300 px-2 py-2 text-xs">
+                  <option value="list">List</option><option value="bar">Bar chart</option><option value="pie">Risk pie</option>
+                </select>
                 <select value={forecastWindow} onChange={(event) => setForecastWindow(Number(event.target.value) as ForecastWindow)} className="rounded-lg border border-slate-300 px-2 py-2 text-xs">
                   <option value={30}>30 days</option><option value={60}>60 days</option><option value={90}>90 days</option>
                 </select>
@@ -604,7 +615,33 @@ export default function InventoryPage({
             {forecastError && <p role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-700">{forecastError}</p>}
             {forecastLoading ? <p className="py-8 text-center text-sm text-slate-500">Calculating forecast…</p> : forecastRows.length === 0 ? (
               <p className="rounded-xl border border-slate-200 bg-white p-6 text-center text-sm text-slate-500">No active products to forecast.</p>
-            ) : forecastRows.map((row) => {
+            ) : <>
+              {forecastView !== 'list' && (
+                <section className="rounded-xl border border-slate-200 bg-white p-4" aria-label={forecastView === 'pie' ? 'Forecast risk pie chart' : 'Suggested reorder bar chart'}>
+                  <h3 className="mb-3 text-sm font-semibold text-slate-800">{forecastView === 'pie' ? 'Products by stock risk' : 'Suggested reorder quantities'}</h3>
+                  <div className="h-64 w-full">
+                    <ResponsiveContainer width="100%" height="100%">
+                      {forecastView === 'pie' ? (
+                        <PieChart>
+                          <Pie data={forecastRiskCounts} dataKey="value" nameKey="name" cx="50%" cy="50%" outerRadius={88} label={({ name, value }) => `${name}: ${value}`}>
+                            {forecastRiskCounts.map((entry) => <Cell key={entry.name} fill={entry.color} />)}
+                          </Pie>
+                          <Tooltip />
+                        </PieChart>
+                      ) : (
+                        <BarChart data={[...forecastRows].sort((a, b) => b.suggestedOrder - a.suggestedOrder).slice(0, 10)} margin={{ top: 8, right: 12, left: 0, bottom: 52 }}>
+                          <CartesianGrid strokeDasharray="3 3" />
+                          <XAxis dataKey="product.name" angle={-30} textAnchor="end" interval={0} height={56} tick={{ fontSize: 10 }} />
+                          <YAxis allowDecimals={false} tick={{ fontSize: 10 }} />
+                          <Tooltip formatter={(value) => [value, 'Suggested reorder']} />
+                          <Bar dataKey="suggestedOrder" name="Suggested reorder" fill="#047857" radius={[5, 5, 0, 0]} />
+                        </BarChart>
+                      )}
+                    </ResponsiveContainer>
+                  </div>
+                </section>
+              )}
+              {forecastView === 'list' && forecastRows.map((row) => {
               const riskClass = row.risk === 'urgent' ? 'border-red-200 bg-red-50' : row.risk === 'watch' ? 'border-amber-200 bg-amber-50' : 'border-emerald-200 bg-emerald-50';
               const riskLabel = row.risk === 'urgent' ? 'At risk · under 7 days' : row.risk === 'watch' ? 'Watch · 7–14 days' : 'Healthy · over 14 days';
               return (
@@ -624,7 +661,8 @@ export default function InventoryPage({
                   </div>
                 </article>
               );
-            })}
+              })}
+            </>}
           </div>
         ) : !productsLoaded ? (
           <div className="space-y-2" aria-label="Loading inventory" aria-busy="true">

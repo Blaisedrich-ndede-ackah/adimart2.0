@@ -39,6 +39,7 @@ import { generateReceiptToken, type ReceiptToken } from '@/lib/receiptWallet';
 import type { TaxComponent } from '@/lib/tax';
 import { findGiftCard, giftCardIsUsable, normalizeGiftCardCode } from '@/lib/phase2';
 import { createPendingQrPayment, finishPendingQrPayment, type QrPaymentDraft } from '@/lib/qrPayments';
+import { initializePosPaystackQr, verifyPosPaystackQr } from '@/lib/posPaystackQr';
 
 interface CheckoutOverlayProps {
   isOpen: boolean;
@@ -47,7 +48,7 @@ interface CheckoutOverlayProps {
   onConnectPrinter?: () => void;
 }
 
-type Step = 'method' | 'discount' | 'charges' | 'pin-verify' | 'cash-input' | 'split-input' | 'manual-payment' | 'credit-input' | 'wallet-input' | 'gift-card-input' | 'paystack' | 'processing' | 'success';
+type Step = 'method' | 'discount' | 'charges' | 'pin-verify' | 'cash-input' | 'split-input' | 'manual-payment' | 'qr-payment' | 'credit-input' | 'wallet-input' | 'gift-card-input' | 'paystack' | 'processing' | 'success';
 
 interface SaleResult {
   transactionId: string;
@@ -102,8 +103,10 @@ export default function CheckoutOverlay({ isOpen, onClose, onComplete, onConnect
   const [manualReference, setManualReference] = useState('');
   const [qrDraft, setQrDraft] = useState<QrPaymentDraft | null>(null);
   const [qrImage, setQrImage] = useState('');
+  const [qrPaymentUrl, setQrPaymentUrl] = useState('');
   const [qrSecondsLeft, setQrSecondsLeft] = useState(0);
   const qrDraftRef = useRef<QrPaymentDraft | null>(null);
+  const qrCompletionRef = useRef(false);
   const [creditCustomerId, setCreditCustomerId] = useState('');
   const [walletCustomerId, setWalletCustomerId] = useState('');
   const [walletUseAmount, setWalletUseAmount] = useState('');
@@ -156,8 +159,10 @@ export default function CheckoutOverlay({ isOpen, onClose, onComplete, onConnect
       setManualReference('');
       setQrDraft(null);
       setQrImage('');
+      setQrPaymentUrl('');
       setQrSecondsLeft(0);
       qrDraftRef.current = null;
+      qrCompletionRef.current = false;
       setCreditCustomerId('');
       setWalletCustomerId('');
       setGiftCardCodeInput('');
@@ -233,9 +238,11 @@ export default function CheckoutOverlay({ isOpen, onClose, onComplete, onConnect
       setQrSecondsLeft(remaining);
       if (remaining === 0) {
         void finishPendingQrPayment(qrDraft.transactionId, 'expired');
+        broadcastCfdMessage({ type: 'PaymentFailed' });
         qrDraftRef.current = null;
         setQrDraft(null);
         setQrImage('');
+        setQrPaymentUrl('');
         setError('This payment QR expired. Create a new QR to continue.');
       }
     }, 1000);
@@ -243,9 +250,52 @@ export default function CheckoutOverlay({ isOpen, onClose, onComplete, onConnect
   }, [qrDraft]);
 
   useEffect(() => {
+    if (!qrDraft || qrDraft.method !== 'paystack' || !qrPaymentUrl || !currentStore?.id) return;
+    let active = true;
+    let checking = false;
+    const check = async () => {
+      if (!active || checking || Date.now() >= new Date(qrDraft.expiresAt).getTime()) return;
+      checking = true;
+      try {
+        const result = await verifyPosPaystackQr({
+          storeId: currentStore.id,
+          userId: currentUser?.id || '',
+          reference: qrDraft.reference,
+          amountPesewas: Math.round(cart.total * 100),
+        });
+        if (active && result.status === 'success' && !qrCompletionRef.current) {
+          qrCompletionRef.current = true;
+          const audit = {
+            id: qrDraft.transactionId,
+            qr_payment_reference: qrDraft.reference,
+            qr_payment_method: 'paystack' as const,
+            qr_expires_at: qrDraft.expiresAt,
+          };
+          void processSale('paystack', 0, cart.total, result.reference, '', '', '', undefined, 0, '', 0, audit)
+            .finally(() => { qrCompletionRef.current = false; });
+        }
+      } catch {
+        // Keep polling through temporary network or Paystack verification failures until the QR expires.
+      } finally {
+        checking = false;
+      }
+    };
+    void check();
+    const timer = window.setInterval(() => { void check(); }, 5000);
+    return () => {
+      active = false;
+      window.clearInterval(timer);
+    };
+  }, [qrDraft, qrPaymentUrl, currentStore?.id, currentUser?.id, cart.total]);
+
+  useEffect(() => {
     if (isOpen || !qrDraftRef.current) return;
     void finishPendingQrPayment(qrDraftRef.current.transactionId, 'cancelled');
     qrDraftRef.current = null;
+    setQrDraft(null);
+    setQrImage('');
+    setQrPaymentUrl('');
+    broadcastCfdMessage({ type: 'PaymentFailed' });
   }, [isOpen]);
 
   function buildReceiptData(result: SaleResult, method: PaymentMethod): PDFReceiptData {
@@ -462,6 +512,7 @@ export default function CheckoutOverlay({ isOpen, onClose, onComplete, onConnect
         qrDraftRef.current = null;
         setQrDraft(null);
         setQrImage('');
+        setQrPaymentUrl('');
         setQrSecondsLeft(0);
       }
       setSaleResult(completed);
@@ -669,22 +720,21 @@ export default function CheckoutOverlay({ isOpen, onClose, onComplete, onConnect
       setError('Payment reference must be 100 characters or fewer.');
       return;
     }
-    const draft = qrDraftRef.current;
-    if (draft && draft.method !== 'paystack') {
-      processSale(manualMethod, 0, cart.total, '', reference, '', '', undefined, 0, '', 0, {
-        id: draft.transactionId,
-        qr_payment_reference: draft.reference,
-        qr_payment_method: draft.method,
-        qr_expires_at: draft.expiresAt,
-      });
-      return;
-    }
     processSale(manualMethod, 0, cart.total, '', reference);
   }
 
-  async function beginQrPayment(method: 'momo' | 'bank' | 'paystack') {
+  async function beginQrPayment() {
     if (!currentStore?.id || !currentUser) return;
     setError('');
+    if (!isPaystackConfigured()) {
+      setError('Paystack is not configured. Contact the store owner.');
+      return;
+    }
+    if (customerEmail.trim() && !isValidPaystackEmail(customerEmail)) {
+      setError('Enter a valid customer email or leave the email blank.');
+      return;
+    }
+    setStep('qr-payment');
     const oldDraft = qrDraftRef.current;
     if (oldDraft) await finishPendingQrPayment(oldDraft.transactionId, 'cancelled');
     try {
@@ -695,38 +745,42 @@ export default function CheckoutOverlay({ isOpen, onClose, onComplete, onConnect
         storeName: currentStore.name,
         total: cart.total,
         discount: cart.discountAmount,
-        method,
+        method: 'paystack',
         manualMethod,
         timeoutMinutes: Number(currentStore.qr_payment_timeout_minutes) || 15,
       });
       qrDraftRef.current = draft;
+      qrCompletionRef.current = false;
       setQrDraft(draft);
+      setQrPaymentUrl('');
       setQrSecondsLeft(Math.max(1, Math.ceil((new Date(draft.expiresAt).getTime() - Date.now()) / 1000)));
-      const paymentPayload = JSON.stringify({
-        type: 'ADIMART_POS_PAYMENT',
+      const checkout = await initializePosPaystackQr({
         storeId: currentStore.id,
-        storeName: currentStore.name,
+        userId: currentUser.id,
         reference: draft.reference,
-        amount: cart.total,
-        currency: currentStore.currency_code || 'GHS',
-        method,
-        expiresAt: draft.expiresAt,
-        instructions: method === 'momo'
-          ? `Pay ${money(cart.total)} to ${currentStore.momo_account_name || currentStore.name} (${currentStore.momo_network || 'Mobile Money'} ${currentStore.momo_number || ''}). Use reference ${draft.reference}.`
-          : method === 'bank'
-            ? `Pay ${money(cart.total)} to the merchant bank account and include reference ${draft.reference}.`
-            : `Complete the Paystack QR payment for ${money(cart.total)}.`,
+        amountPesewas: Math.round(cart.total * 100),
+        email: customerEmail.trim() || undefined,
       });
-      setQrImage(await QRCode.toDataURL(paymentPayload, { width: 240, margin: 1, errorCorrectionLevel: 'M' }));
-      if (method === 'paystack') {
-        await handlePaystackPayment(cart.total, generatePaystackReference(), 0, undefined, draft);
-      }
+      setQrPaymentUrl(checkout.authorizationUrl);
+      setQrImage(await QRCode.toDataURL(checkout.authorizationUrl, { width: 240, margin: 1, errorCorrectionLevel: 'M' }));
+      broadcastCfdMessage({
+        type: 'PaystackQrStarted',
+        payload: {
+          authorizationUrl: checkout.authorizationUrl,
+          amount: cart.total,
+          currency: currentStore.currency_code || 'GHS',
+          reference: checkout.reference,
+          expiresAt: draft.expiresAt,
+        },
+      });
     } catch (qrError: unknown) {
       const activeDraft = qrDraftRef.current;
       if (activeDraft) await finishPendingQrPayment(activeDraft.transactionId, 'cancelled');
       qrDraftRef.current = null;
       setQrDraft(null);
       setQrImage('');
+      setQrPaymentUrl('');
+      broadcastCfdMessage({ type: 'PaymentFailed' });
       setError(qrError instanceof Error ? qrError.message : 'Could not create the payment QR.');
     }
   }
@@ -737,7 +791,11 @@ export default function CheckoutOverlay({ isOpen, onClose, onComplete, onConnect
     qrDraftRef.current = null;
     setQrDraft(null);
     setQrImage('');
+    setQrPaymentUrl('');
     setQrSecondsLeft(0);
+    qrCompletionRef.current = false;
+    broadcastCfdMessage({ type: 'PaymentFailed' });
+    setStep('method');
   }
 
   async function handleCreditSaleConfirm() {
@@ -864,7 +922,7 @@ export default function CheckoutOverlay({ isOpen, onClose, onComplete, onConnect
     handlePaystackPayment(cart.total, ref, 0);
   }
 
-  async function handlePaystackPayment(amount: number, reference: string, cashPortion: number, giftCardPayment?: { code: string; amount: number }, qrPaymentDraft?: QrPaymentDraft) {
+  async function handlePaystackPayment(amount: number, reference: string, cashPortion: number, giftCardPayment?: { code: string; amount: number }) {
     if (typeof navigator !== 'undefined' && !navigator.onLine) {
       setPaystackError('No internet. Choose Cash for this sale, or reconnect before using Mobile Money.');
       setStep('method');
@@ -887,38 +945,23 @@ export default function CheckoutOverlay({ isOpen, onClose, onComplete, onConnect
         email,
         amount: Math.round(amount * 100),
         reference,
-        channels: qrPaymentDraft ? ['qr'] : undefined,
         onSuccess: (ref) => {
-          const qrAudit = qrPaymentDraft ? {
-            id: qrPaymentDraft.transactionId,
-            qr_payment_reference: qrPaymentDraft.reference,
-            qr_payment_method: qrPaymentDraft.method,
-            qr_expires_at: qrPaymentDraft.expiresAt,
-          } : undefined;
           if (giftCardPayment) {
-            processSale('split', cashPortion, amount, ref, '', '', '', undefined, 0, giftCardPayment.code, giftCardPayment.amount, qrAudit);
+            processSale('split', cashPortion, amount, ref, '', '', '', undefined, 0, giftCardPayment.code, giftCardPayment.amount);
           } else if (cashPortion > 0) {
-            processSale('split', cashPortion, amount, ref, '', '', '', undefined, 0, '', 0, qrAudit);
+            processSale('split', cashPortion, amount, ref);
           } else {
-            processSale('paystack', 0, amount, ref, '', '', '', undefined, 0, '', 0, qrAudit);
+            processSale('paystack', 0, amount, ref);
           }
         },
         onClose: () => {
           broadcastCfdMessage({ type: 'PaymentFailed' });
-          if (qrPaymentDraft) void finishPendingQrPayment(qrPaymentDraft.transactionId, 'cancelled');
-          qrDraftRef.current = null;
-          setQrDraft(null);
-          setQrImage('');
           setStep('method');
           setPaystackError('Payment was cancelled');
         },
       });
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : String(err);
-      if (qrPaymentDraft) void finishPendingQrPayment(qrPaymentDraft.transactionId, 'cancelled');
-      qrDraftRef.current = null;
-      setQrDraft(null);
-      setQrImage('');
       broadcastCfdMessage({ type: 'PaymentFailed' });
       setPaystackError(msg);
       setStep('method');
@@ -940,6 +983,7 @@ export default function CheckoutOverlay({ isOpen, onClose, onComplete, onConnect
             {step === 'cash-input' && 'Cash Payment'}
             {step === 'split-input' && 'Split Payment'}
             {step === 'manual-payment' && 'Record Manual Payment'}
+            {step === 'qr-payment' && 'Pay by QR through Paystack'}
             {step === 'paystack' && 'Processing Payment...'}
             {step === 'processing' && 'Processing...'}
             {step === 'success' && 'Sale Complete!'}
@@ -1253,6 +1297,21 @@ export default function CheckoutOverlay({ isOpen, onClose, onComplete, onConnect
                   <p className="text-xs text-gray-500">MTN, Vodafone, AirtelTigo, Card</p>
                 </div>
               </button>
+
+              <button
+                type="button"
+                onClick={() => void beginQrPayment()}
+                disabled={!isPaystackConfigured()}
+                className="w-full flex items-center gap-3 p-4 rounded-xl border-2 border-blue-200 bg-blue-50 hover:border-blue-400 hover:bg-blue-100 transition touch-target disabled:opacity-50"
+              >
+                <div className="w-10 h-10 bg-blue-700 rounded-full flex items-center justify-center">
+                  <QrCode className="w-5 h-5 text-white" />
+                </div>
+                <div className="text-left flex-1">
+                  <p className="font-semibold text-gray-900">Make payment through QR code</p>
+                  <p className="text-xs text-gray-600">Scan to open secure Paystack checkout; payment records automatically</p>
+                </div>
+              </button>
               
               {!isPaystackConfigured() && (
                 <p className="text-xs text-amber-600 text-center mt-2">
@@ -1554,25 +1613,6 @@ export default function CheckoutOverlay({ isOpen, onClose, onComplete, onConnect
                   autoFocus
                 />
               </div>
-              {qrDraft && qrDraft.method !== 'paystack' ? (
-                <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-4 text-center space-y-2">
-                  {qrImage && <img src={qrImage} alt="Payment QR code" className="mx-auto h-48 w-48 rounded-lg bg-white p-2" />}
-                  <p className="text-sm font-semibold text-emerald-900">Scan to pay {money(cart.total)}</p>
-                  <p className="break-all font-mono text-xs text-gray-700">Reference: {qrDraft.reference}</p>
-                  <p className="text-xs text-gray-600">Expires in {Math.floor(qrSecondsLeft / 60)}:{String(qrSecondsLeft % 60).padStart(2, '0')}</p>
-                  <button type="button" onClick={() => { setManualReference(qrDraft.reference); }} className="text-xs font-semibold text-emerald-800 underline">Use QR reference as payment reference</button>
-                  <button type="button" onClick={() => void cancelQrPayment()} className="block mx-auto text-xs font-medium text-red-700">Cancel this QR</button>
-                </div>
-              ) : (
-                <div className="grid grid-cols-2 gap-2">
-                  <button type="button" onClick={() => void beginQrPayment(manualMethod.startsWith('momo_') ? 'momo' : 'bank')} className="flex items-center justify-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-3 text-sm font-semibold text-emerald-800">
-                    <QrCode className="h-4 w-4" /> Show payment QR
-                  </button>
-                  <button type="button" onClick={() => void beginQrPayment('paystack')} disabled={!isPaystackConfigured()} className="flex items-center justify-center gap-2 rounded-xl border border-blue-200 bg-blue-50 px-3 py-3 text-sm font-semibold text-blue-800 disabled:opacity-50">
-                    <QrCode className="h-4 w-4" /> Paystack QR
-                  </button>
-                </div>
-              )}
               {error && <p className="text-sm text-red-600 text-center">{error}</p>}
               <div className="flex gap-3">
                 <button
@@ -1591,6 +1631,22 @@ export default function CheckoutOverlay({ isOpen, onClose, onComplete, onConnect
                   Complete Sale
                 </button>
               </div>
+            </div>
+          )}
+
+          {step === 'qr-payment' && (
+            <div className="space-y-4 text-center">
+              <div className="rounded-xl border border-blue-100 bg-blue-50 p-4">
+                <p className="text-sm text-blue-800">Scan this code to open Paystack checkout</p>
+                <p className="mt-1 text-2xl font-bold text-blue-950">{money(cart.total)}</p>
+              </div>
+              {qrImage ? <img src={qrImage} alt="Paystack checkout QR code" className="mx-auto h-56 w-56 rounded-xl border border-gray-100 bg-white p-2 shadow-sm" /> : <div className="mx-auto flex h-56 w-56 items-center justify-center rounded-xl bg-gray-50"><Loader2 className="h-8 w-8 animate-spin text-primary" /></div>}
+              {qrDraft && <>
+                <p className="break-all font-mono text-xs text-gray-600">Reference: {qrDraft.reference}</p>
+                <p className="text-xs text-gray-500">Waiting for Paystack confirmation · expires in {Math.floor(qrSecondsLeft / 60)}:{String(qrSecondsLeft % 60).padStart(2, '0')}</p>
+              </>}
+              {error && <p role="alert" className="text-sm text-red-600">{error}</p>}
+              <button type="button" onClick={() => void cancelQrPayment()} className="w-full rounded-xl border border-gray-300 py-3 font-medium text-gray-700">Cancel QR payment</button>
             </div>
           )}
 
