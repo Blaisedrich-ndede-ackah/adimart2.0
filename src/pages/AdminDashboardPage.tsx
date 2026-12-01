@@ -1346,6 +1346,9 @@ export default function AdminDashboardPage({ onLogout }: AdminDashboardPageProps
                 Get an API key from mNotify. SMS is sent to each store’s Support Phone (or MoMo number)
                 on activation and once when expiry is within 7 days.
               </p>
+              <p className="text-[11px] text-amber-800">
+                For 403 errors, enable the API v2 key in mNotify’s Developer settings and confirm this sender ID is approved.
+              </p>
               <div>
                 <label className="text-[11px] font-medium text-slate-500 mb-1 block">API key</label>
                 <input

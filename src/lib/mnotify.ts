@@ -61,8 +61,8 @@ export async function sendBulkSmsViaMnotify(
   message: string
 ): Promise<BulkSmsResult> {
   const settings = await loadPlatformSettings();
-  const apiKey = settings.mnotify_api_key || envFallbackApiKey();
-  const sender = settings.mnotify_sender_id || envFallbackSender();
+  const apiKey = (settings.mnotify_api_key || envFallbackApiKey()).trim();
+  const sender = (settings.mnotify_sender_id || envFallbackSender()).trim().slice(0, 11) || 'Adimat';
   const normalized = normalizeRecipientList(recipients);
 
   if (!apiKey) {
@@ -112,12 +112,25 @@ export async function sendBulkSmsViaMnotify(
       }),
     });
 
-    const body = (await res.json().catch(() => ({}))) as {
+    const responseText = await res.text();
+    let body: {
       status?: string | number;
       code?: string | number;
       message?: string;
+      error?: string;
+      detail?: string;
       summary?: { message_id?: string };
-    };
+    } = {};
+    if (responseText) {
+      try {
+        const parsed: unknown = JSON.parse(responseText);
+        body = parsed && typeof parsed === 'object' && !Array.isArray(parsed)
+          ? parsed as typeof body
+          : { message: typeof parsed === 'string' ? parsed : '' };
+      } catch {
+        body.message = responseText.trim();
+      }
+    }
 
     const ok =
       res.ok &&
@@ -128,13 +141,17 @@ export async function sendBulkSmsViaMnotify(
         Boolean(body.summary?.message_id));
 
     if (!ok) {
+      const providerMessage = body.message || body.error || body.detail;
+      const error = res.status === 403
+        ? `mNotify denied this request (403). Confirm the configured API v2 key is enabled and the sender ID is approved${providerMessage ? `; mNotify says: ${providerMessage}` : '.'}`
+        : providerMessage || `mNotify request failed (${res.status})`;
       return {
         success: false,
         recipientCount: batch.length,
         sentCount: 0,
         failedCount: batch.length,
         status: 'failed',
-        error: body.message || `mNotify request failed (${res.status})`,
+        error,
         providerMessageId: body.summary?.message_id,
       };
     }
