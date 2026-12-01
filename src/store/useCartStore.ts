@@ -8,6 +8,7 @@ import {
   getCurrentStoreId,
   type LocalLocation,
   type LocalCustomer,
+  type LocalTransaction,
 } from '@/lib/dexie';
 import { triggerPushSync } from '@/lib/sync';
 import { getAvailableSaleModes, resolveSalePrice, type SaleMode, type UnitType } from '@/lib/bulkPricing';
@@ -165,7 +166,8 @@ interface CartState {
     customerId?: string,
     walletAmount?: number,
     giftCardCode?: string,
-    giftCardAmount?: number
+    giftCardAmount?: number,
+    qrAudit?: Pick<LocalTransaction, 'id' | 'qr_payment_reference' | 'qr_payment_method' | 'qr_expires_at'>
   ) => Promise<{
     receiptNumber: string;
     items: CartItem[];
@@ -473,7 +475,7 @@ export const useCartStore = create<CartState>((set, get) => ({
   loyaltyRedeemValue: 0,
   promotionDiscount: 0,
   promotionSummary: '',
-  taxConfig: { vatRate: 0, nhilEnabled: false, nhilRate: 2.5, getfundEnabled: false, getfundRate: 2.5, covidLevyEnabled: false, covidLevyRate: 0, inclusive: true },
+  taxConfig: { vatRate: 0, vatEnabled: false, nhilEnabled: false, nhilRate: 2.5, getfundEnabled: false, getfundRate: 2.5, covidLevyEnabled: false, covidLevyRate: 0, inclusive: true },
   taxExempt: false,
   taxTotal: 0,
   taxBreakdown: [],
@@ -952,7 +954,8 @@ export const useCartStore = create<CartState>((set, get) => ({
     customerId = '',
     walletAmount = 0,
     giftCardCode = '',
-    giftCardAmount = 0
+    giftCardAmount = 0,
+    qrAudit
   ) => {
     const state = get();
     if (state.items.length === 0) throw new Error('Cart is empty');
@@ -1115,8 +1118,12 @@ export const useCartStore = create<CartState>((set, get) => ({
       }
     }
 
-    const txnId = generateId();
-    const receiptNumber = generateReceiptNumber();
+    const pendingQr = qrAudit ? await db.transactions.get(qrAudit.id) : undefined;
+    if (qrAudit && (!pendingQr || pendingQr.store_id !== storeId || pendingQr.status !== 'pending' || pendingQr.qr_payment_status !== 'pending' || pendingQr.qr_payment_reference !== qrAudit.qr_payment_reference || !pendingQr.qr_expires_at || new Date(pendingQr.qr_expires_at).getTime() <= Date.now())) {
+      throw new Error('This QR payment is no longer active. Create a new payment QR.');
+    }
+    const txnId = pendingQr?.id || generateId();
+    const receiptNumber = pendingQr?.receipt_number || generateReceiptNumber();
     const now = new Date().toISOString();
     let customerBalance = priced.total;
 
@@ -1209,7 +1216,7 @@ export const useCartStore = create<CartState>((set, get) => ({
             note: `Redeemed on sale ${receiptNumber}`, created_by: cashierId, created_at: now, synced: 0,
           });
         }
-        await db.transactions.add({
+        const transactionRecord: LocalTransaction = {
           id: txnId,
           store_id: storeId,
           receipt_number: receiptNumber,
@@ -1246,6 +1253,12 @@ export const useCartStore = create<CartState>((set, get) => ({
           promotion_summary: state.promotionSummary,
           coupon_code: state.couponCode,
           status: 'completed',
+          ...(qrAudit ? {
+            qr_payment_reference: qrAudit.qr_payment_reference,
+            qr_payment_status: 'completed' as const,
+            qr_payment_method: qrAudit.qr_payment_method,
+            qr_expires_at: qrAudit.qr_expires_at,
+          } : {}),
           location_id: locationId,
           sale_mode:
             state.items.length > 0 &&
@@ -1256,7 +1269,9 @@ export const useCartStore = create<CartState>((set, get) => ({
           updated_at: now,
           synced: 0,
           integration_events_pending: 1,
-        });
+        };
+        if (pendingQr) await db.transactions.put(transactionRecord);
+        else await db.transactions.add(transactionRecord);
 
         await db.transaction_items.bulkAdd(
           priced.items.map((item) => ({

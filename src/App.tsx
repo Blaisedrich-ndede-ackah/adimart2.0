@@ -66,6 +66,7 @@ import { createDueRecurringExpenses } from '@/lib/dexie';
 import { flushPriceChanges } from '@/lib/priceChangeQueue';
 import { useAccessibilityStore } from '@/lib/accessibility';
 import { useT } from '@/lib/i18n';
+import { expireStaleQrPayments } from '@/lib/qrPayments';
 import { syncWriteOffs } from '@/lib/writeOff';
 import { syncBundles } from '@/lib/bundle';
 import { syncReceipts } from '@/lib/receiptWallet';
@@ -221,6 +222,13 @@ function AuthenticatedApp() {
   const t = useT();
   const initializeAgent = useAgentAuthStore((state) => state.initialize);
   const leftHanded = useAccessibilityStore((state) => state.leftHanded);
+  useEffect(() => {
+    if (!isAuthenticated || !currentStore?.id) return;
+    const expire = () => { void expireStaleQrPayments(currentStore.id); };
+    expire();
+    const timer = window.setInterval(expire, 60_000);
+    return () => window.clearInterval(timer);
+  }, [isAuthenticated, currentStore?.id]);
   const [currentPage, setCurrentPage] = useState(() => {
     const params = new URLSearchParams(window.location.search);
     const pushPage = params.get('open-page');

@@ -44,6 +44,7 @@ interface PaystackConfig {
   onSuccess: (reference: string) => void;
   onClose: () => void;
   metadata?: Record<string, unknown>;
+  channels?: string[];
   /** Shown in Paystack receipt metadata (default: POS Sale) */
   paymentFor?: string;
 }
@@ -96,7 +97,7 @@ export async function initializePaystack(config: PaystackConfig): Promise<void> 
       amount: Math.round(config.amount), // Amount in pesewas
       currency: 'GHS',
       ref: config.reference,
-      channels: ['mobile_money', 'card', 'bank', 'ussd', 'qr'],
+      channels: config.channels || ['mobile_money', 'card', 'bank', 'ussd', 'qr'],
       metadata: {
         custom_fields: [
           {

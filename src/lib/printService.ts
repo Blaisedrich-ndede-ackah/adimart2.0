@@ -32,6 +32,8 @@ export interface EscPosReceiptData {
   supportNumber: string;
   /** Optional JPEG/PNG data URL — printed above the store name when supported */
   storeLogoUrl?: string;
+  vatEnabled?: boolean;
+  taxTin?: string;
   receiptNumber: string;
   cashierName: string;
   dateTime: string;
@@ -195,6 +197,7 @@ function printOnComputer(
             <img id="company-logo" class="company-logo" src="${escapeHtml(logoUrl)}" alt="Adimat">
             ${storeLogo}
             <div class="store">${escapeHtml(data.storeName || 'Store')}</div>
+            ${data.vatEnabled && data.receiptPurpose !== 'credit-payment' ? `<strong class="tax-invoice">TAX INVOICE</strong>${data.taxTin ? `<div>TIN/VAT: ${escapeHtml(data.taxTin)}</div>` : ''}` : ''}
             ${data.storeAddress ? `<div>${escapeHtml(data.storeAddress)}</div>` : ''}
             ${data.supportNumber ? `<div>Tel: ${escapeHtml(data.supportNumber)}</div>` : ''}
           </header>
@@ -287,6 +290,15 @@ export async function buildEscPosReceipt(data: EscPosReceiptData): Promise<Uint8
   bytes.push(...textToBytes(data.storeName.toUpperCase()));
   bytes.push(LF);
   bytes.push(...cmd(ESC, 0x45, 0));
+  if (data.vatEnabled && data.receiptPurpose !== 'credit-payment') {
+    bytes.push(...cmd(ESC, 0x61, 1));
+    bytes.push(...textToBytes('TAX INVOICE'));
+    bytes.push(LF);
+    if (data.taxTin) {
+      bytes.push(...textToBytes(`TIN/VAT: ${data.taxTin}`));
+      bytes.push(LF);
+    }
+  }
 
   bytes.push(...cmd(ESC, 0x61, 1));
   if (data.storeAddress) {

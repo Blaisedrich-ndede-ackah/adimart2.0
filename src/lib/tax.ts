@@ -4,6 +4,7 @@ export type ProductTaxCategory = 'taxable' | 'exempt' | 'zero_rated' | 'reduced'
 
 export interface TaxConfig {
   vatRate: number;
+  vatEnabled?: boolean;
   nhilEnabled: boolean;
   nhilRate: number;
   getfundEnabled: boolean;
@@ -62,7 +63,7 @@ export function calculateSalesTax(
     const category = line.taxCategory || 'taxable';
     const base = Math.max(0, Number(line.subtotal) || 0) * discountRatio;
     const noTax = customerExempt || category === 'exempt' || category === 'zero_rated';
-    const vatRate = noTax ? 0 : safeRate(category === 'reduced'
+    const vatRate = noTax || config.vatEnabled === false ? 0 : safeRate(category === 'reduced'
       ? Number(line.taxRateOverride) || 0
       : line.taxRateOverride == null ? config.vatRate : Number(line.taxRateOverride));
     const componentRates = [

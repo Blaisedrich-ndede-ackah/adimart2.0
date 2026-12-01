@@ -89,6 +89,10 @@ export default function SettingsPage({ onNavigate }: SettingsPageProps) {
   const [closingSmsTime, setClosingSmsTime] = useState('20:00');
   const [cashiersCanRecordExpenses, setCashiersCanRecordExpenses] = useState(true);
   const [vatRate, setVatRate] = useState('0');
+  const [vatEnabled, setVatEnabled] = useState(false);
+  const [taxTin, setTaxTin] = useState('');
+  const [defaultLeadTimeDays, setDefaultLeadTimeDays] = useState('7');
+  const [qrPaymentTimeoutMinutes, setQrPaymentTimeoutMinutes] = useState('15');
   const [nhilEnabled, setNhilEnabled] = useState(false);
   const [nhilRate, setNhilRate] = useState('2.5');
   const [getfundEnabled, setGetfundEnabled] = useState(false);
@@ -198,6 +202,10 @@ export default function SettingsPage({ onNavigate }: SettingsPageProps) {
       setClosingSmsTime(currentStore.closing_sms_time || '20:00');
       setCashiersCanRecordExpenses((currentStore.cashiers_can_record_expenses ?? 1) === 1);
       setVatRate(String(Number(currentStore.vat_rate) || 0));
+      setVatEnabled((currentStore.vat_enabled ?? (Number(currentStore.vat_rate) > 0 ? 1 : 0)) === 1);
+      setTaxTin(currentStore.tax_tin || '');
+      setDefaultLeadTimeDays(String(Math.max(1, Math.floor(Number(currentStore.default_lead_time_days) || 7))));
+      setQrPaymentTimeoutMinutes(String(Math.max(1, Math.floor(Number(currentStore.qr_payment_timeout_minutes) || 15))));
       setNhilEnabled(currentStore.nhil_enabled === 1);
       setNhilRate(String(Number(currentStore.nhil_rate ?? 2.5)));
       setGetfundEnabled(currentStore.getfund_enabled === 1);
@@ -302,6 +310,10 @@ export default function SettingsPage({ onNavigate }: SettingsPageProps) {
         closing_sms_time: closingSmsTime || '20:00',
         cashiers_can_record_expenses: cashiersCanRecordExpenses ? 1 : 0,
         vat_rate: Math.max(0, Math.min(100, Number(vatRate) || 0)),
+        vat_enabled: vatEnabled ? 1 : 0,
+        tax_tin: taxTin.trim().slice(0, 100),
+        default_lead_time_days: Math.max(1, Math.min(365, Math.floor(Number(defaultLeadTimeDays) || 7))),
+        qr_payment_timeout_minutes: Math.max(1, Math.min(60, Math.floor(Number(qrPaymentTimeoutMinutes) || 15))),
         nhil_enabled: nhilEnabled ? 1 : 0,
         nhil_rate: Math.max(0, Math.min(100, Number(nhilRate) || 0)),
         getfund_enabled: getfundEnabled ? 1 : 0,
@@ -804,6 +816,10 @@ export default function SettingsPage({ onNavigate }: SettingsPageProps) {
         <div className="bg-white rounded-xl shadow-sm border border-gray-100 p-4 mb-3">
           <h3 className="font-bold text-gray-900 mb-1">Sales tax</h3>
           <p className="text-xs text-gray-500 mb-3">Configure the rates used at checkout and shown separately on receipts. Confirm applicable rates with your tax adviser before enabling them.</p>
+          <label className="mb-3 flex items-center gap-2 text-sm text-gray-700">
+            <input type="checkbox" checked={vatEnabled} onChange={(event) => setVatEnabled(event.target.checked)} />
+            Enable VAT
+          </label>
           <label className="text-xs font-medium text-gray-600 mb-1 block">VAT rate (%)</label>
           <input
             type="number"
@@ -812,6 +828,7 @@ export default function SettingsPage({ onNavigate }: SettingsPageProps) {
             step="0.01"
             value={vatRate}
             onChange={(event) => setVatRate(event.target.value)}
+            disabled={!vatEnabled}
             className="w-full px-3 py-2.5 border border-gray-300 rounded-xl text-sm outline-none focus:ring-2 focus:ring-primary focus:border-primary"
           />
           <div className="mt-3 grid grid-cols-2 gap-3">
@@ -826,7 +843,24 @@ export default function SettingsPage({ onNavigate }: SettingsPageProps) {
             <input type="checkbox" checked={taxInclusivePricing} onChange={(event) => setTaxInclusivePricing(event.target.checked)} />
             Tax is included in displayed selling prices
           </label>
+          <label className="mt-4 block text-xs font-medium text-gray-600">
+            Tax identification / VAT registration number
+            <input type="text" maxLength={100} value={taxTin} onChange={(event) => setTaxTin(event.target.value)} placeholder="TIN or VAT registration number" className="mt-1 w-full rounded-xl border border-gray-300 px-3 py-2.5 text-sm" />
+          </label>
           <p className="mt-2 text-[11px] text-amber-800">This calculates and prints tax amounts; it does not connect to or certify receipts through GRA E-VAT.</p>
+        </div>
+
+        <div className="mb-3 rounded-xl border border-gray-100 bg-white p-4 shadow-sm">
+          <h3 className="mb-1 font-bold text-gray-900">Inventory forecasting</h3>
+          <p className="mb-3 text-xs text-gray-500">Default supplier lead time used to estimate reorder quantities. You can override it per product.</p>
+          <label className="block text-xs font-medium text-gray-600">
+            Default lead time (days)
+            <input type="number" min="1" max="365" step="1" value={defaultLeadTimeDays} onChange={(event) => setDefaultLeadTimeDays(event.target.value)} className="mt-1 w-full rounded-xl border border-gray-300 px-3 py-2.5 text-sm" />
+          </label>
+          <label className="mt-3 block text-xs font-medium text-gray-600">
+            Pending QR payment timeout (minutes)
+            <input type="number" min="1" max="60" step="1" value={qrPaymentTimeoutMinutes} onChange={(event) => setQrPaymentTimeoutMinutes(event.target.value)} className="mt-1 w-full rounded-xl border border-gray-300 px-3 py-2.5 text-sm" />
+          </label>
         </div>
 
         <div className="bg-white rounded-xl shadow-sm border border-gray-100 p-4 mb-3 space-y-3">

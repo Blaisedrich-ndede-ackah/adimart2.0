@@ -29,9 +29,10 @@ import InventoryInsights from '@/components/InventoryInsights';
 import InventoryTools from '@/components/InventoryTools';
 import ManageProductCategoriesModal from '@/components/ManageProductCategoriesModal';
 import { downloadInventoryCsv, downloadInventoryPdf } from '@/lib/inventoryExport';
+import { calculateInventoryForecast, exportInventoryForecastCsv, type ForecastWindow, type InventoryForecastRow } from '@/lib/inventoryForecast';
 
 type SortMode = 'recent' | 'alpha' | 'stock-low' | 'stock-high';
-type InventorySection = 'products' | 'tools' | 'restock';
+type InventorySection = 'products' | 'tools' | 'restock' | 'forecast';
 
 export default function InventoryPage({
   openAddOnLoad = false,
@@ -62,6 +63,10 @@ export default function InventoryPage({
   const [scannedBarcodeForAdd, setScannedBarcodeForAdd] = useState<string | null>(null);
   const [highlightedProductId, setHighlightedProductId] = useState<string | null>(null);
   const [section, setSection] = useState<InventorySection>('products');
+  const [forecastWindow, setForecastWindow] = useState<ForecastWindow>(30);
+  const [forecastRows, setForecastRows] = useState<InventoryForecastRow[]>([]);
+  const [forecastLoading, setForecastLoading] = useState(false);
+  const [forecastError, setForecastError] = useState('');
   const [showManageCategories, setShowManageCategories] = useState(false);
   const [showExportMenu, setShowExportMenu] = useState(false);
   const [exportStatus, setExportStatus] = useState('');
@@ -252,6 +257,24 @@ export default function InventoryPage({
 
     setFilteredProducts(result);
   }, [products, selectedCategory, searchQuery, sortMode]);
+
+  useEffect(() => {
+    if (section !== 'forecast' || !currentStore?.id || !productsLoaded) return;
+    let active = true;
+    setForecastLoading(true);
+    setForecastError('');
+    void calculateInventoryForecast(
+      currentStore.id,
+      products,
+      forecastWindow,
+      Number(currentStore.default_lead_time_days) || 7,
+    ).then((rows) => {
+      if (active) setForecastRows(rows);
+    }).catch((error: unknown) => {
+      if (active) setForecastError(error instanceof Error ? error.message : 'Could not calculate inventory forecast.');
+    }).finally(() => { if (active) setForecastLoading(false); });
+    return () => { active = false; };
+  }, [section, currentStore?.id, currentStore?.default_lead_time_days, products, productsLoaded, forecastWindow]);
 
   const activeProducts = products.filter((p) => p.is_active === 1);
   const totalSKUs = activeProducts.length;
@@ -538,6 +561,7 @@ export default function InventoryPage({
             ['products', 'Products'],
             ['tools', 'Stock tools'],
             ['restock', 'Restock'],
+            ['forecast', 'Forecast'],
           ] as const).map(([id, label]) => (
             <button
               key={id}
@@ -563,6 +587,45 @@ export default function InventoryPage({
               onEditProduct={(product) => { setEditProduct(product); setShowAddProduct(true); }}
             />
           ) : null
+        ) : section === 'forecast' ? (
+          <div className="space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 bg-white p-3">
+              <div>
+                <p className="text-sm font-semibold text-slate-900">Sales-based stock forecast</p>
+                <p className="text-xs text-slate-500">Calculated on this device from completed sales and open purchase orders.</p>
+              </div>
+              <div className="flex items-center gap-2">
+                <select value={forecastWindow} onChange={(event) => setForecastWindow(Number(event.target.value) as ForecastWindow)} className="rounded-lg border border-slate-300 px-2 py-2 text-xs">
+                  <option value={30}>30 days</option><option value={60}>60 days</option><option value={90}>90 days</option>
+                </select>
+                <button type="button" disabled={forecastLoading || forecastRows.length === 0} onClick={() => exportInventoryForecastCsv(forecastRows, forecastWindow)} className="inline-flex items-center gap-1 rounded-lg bg-primary px-3 py-2 text-xs font-semibold text-white disabled:opacity-50"><Download className="h-4 w-4" /> CSV</button>
+              </div>
+            </div>
+            {forecastError && <p role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-700">{forecastError}</p>}
+            {forecastLoading ? <p className="py-8 text-center text-sm text-slate-500">Calculating forecast…</p> : forecastRows.length === 0 ? (
+              <p className="rounded-xl border border-slate-200 bg-white p-6 text-center text-sm text-slate-500">No active products to forecast.</p>
+            ) : forecastRows.map((row) => {
+              const riskClass = row.risk === 'urgent' ? 'border-red-200 bg-red-50' : row.risk === 'watch' ? 'border-amber-200 bg-amber-50' : 'border-emerald-200 bg-emerald-50';
+              const riskLabel = row.risk === 'urgent' ? 'At risk · under 7 days' : row.risk === 'watch' ? 'Watch · 7–14 days' : 'Healthy · over 14 days';
+              return (
+                <article key={row.product.id} className={`rounded-xl border p-3 ${riskClass}`}>
+                  <div className="flex flex-wrap items-start justify-between gap-2">
+                    <div className="min-w-0"><h3 className="truncate text-sm font-bold text-slate-900">{row.product.name}</h3><p className="mt-0.5 text-xs font-semibold">{riskLabel}</p></div>
+                    <button type="button" onClick={() => { setEditProduct(row.product); setShowAddProduct(true); }} className="rounded-lg bg-white/80 px-3 py-1.5 text-xs font-semibold text-slate-700">Edit lead time</button>
+                  </div>
+                  <div className="mt-3 grid grid-cols-2 gap-x-3 gap-y-2 text-xs sm:grid-cols-4">
+                    <p>Stock: <strong>{formatStockQty(row.stock)}</strong></p>
+                    <p>Avg/day: <strong>{row.averageDailySales.toFixed(2)}</strong></p>
+                    <p>Days left: <strong>{row.daysOfStock === null ? '—' : row.daysOfStock.toFixed(1)}</strong></p>
+                    <p>Stockout: <strong>{row.projectedStockout ? row.projectedStockout.toLocaleDateString() : '—'}</strong></p>
+                    <p>Lead time: <strong>{row.leadTimeDays} days</strong></p>
+                    <p>On order: <strong>{formatStockQty(row.onOrder)}</strong></p>
+                    <p className="col-span-2">Suggested reorder: <strong>{formatStockQty(row.suggestedOrder)}</strong></p>
+                  </div>
+                </article>
+              );
+            })}
+          </div>
         ) : !productsLoaded ? (
           <div className="space-y-2" aria-label="Loading inventory" aria-busy="true">
             {Array.from({ length: 5 }, (_, index) => (

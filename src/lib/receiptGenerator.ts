@@ -10,6 +10,8 @@ export interface ReceiptData {
   supportNumber: string;
   /** Optional JPEG/PNG data URL shown at the top of PDF receipts */
   storeLogoUrl?: string;
+  vatEnabled?: boolean;
+  taxTin?: string;
   receiptNumber: string;
   cashierName: string;
   dateTime: string;
@@ -123,6 +125,14 @@ function generateReceiptPDF(data: ReceiptData): jsPDF {
   doc.setFont('helvetica', 'bold');
   centerText(data.storeName || 'STORE', y, 14);
   y += lineHeight + 1;
+  if (data.vatEnabled && data.receiptPurpose !== 'credit-payment') {
+    centerText('TAX INVOICE', y, 9);
+    y += 4;
+    if (data.taxTin) {
+      centerText(`TIN/VAT: ${data.taxTin}`, y, 8);
+      y += 4;
+    }
+  }
 
   doc.setFont('helvetica', 'normal');
   if (data.storeAddress) {
@@ -304,10 +314,10 @@ function generateOfficialReceiptPdf(data: ReceiptData): FormalPdf {
       currency_code: data.currencyCode,
     }),
     {
-      title: isCreditPayment ? 'Customer payment receipt' : 'Official receipt',
+      title: isCreditPayment ? 'Customer payment receipt' : data.vatEnabled ? 'Tax invoice' : 'Official receipt',
       subtitle: `Receipt ${data.receiptNumber}`,
       period: `Date of ${isCreditPayment ? 'payment' : 'sale'}: ${data.dateTime}`,
-      documentLabel: isCreditPayment ? 'CUSTOMER PAYMENT RECEIPT' : 'OFFICIAL RECEIPT',
+      documentLabel: isCreditPayment ? 'CUSTOMER PAYMENT RECEIPT' : data.vatEnabled ? 'TAX INVOICE' : 'OFFICIAL RECEIPT',
       notes: isCreditPayment
         ? [
             'This receipt confirms a payment against the customer account balance.',
@@ -323,6 +333,7 @@ function generateOfficialReceiptPdf(data: ReceiptData): FormalPdf {
   pdf.section(isCreditPayment ? 'Payment details' : 'Sale details');
   pdf.kvTable([
     { label: 'Receipt number', value: data.receiptNumber },
+    ...(data.vatEnabled && data.taxTin ? [{ label: 'TIN/VAT number', value: data.taxTin }] : []),
     { label: 'Date and time', value: data.dateTime },
     { label: 'Served by', value: data.cashierName || '—' },
     { label: 'Document date', value: formatOfficialDate(new Date()), emphasis: 'muted' },

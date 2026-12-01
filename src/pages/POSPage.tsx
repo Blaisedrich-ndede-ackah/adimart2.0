@@ -395,6 +395,7 @@ export default function POSPage({ onNavigate }: { onNavigate?: (page: string) =>
   useEffect(() => {
     setTaxConfig({
       vatRate: Number(currentStore?.vat_rate) || 0,
+      vatEnabled: (currentStore?.vat_enabled ?? (Number(currentStore?.vat_rate) > 0 ? 1 : 0)) === 1,
       nhilEnabled: currentStore?.nhil_enabled === 1,
       nhilRate: Number(currentStore?.nhil_rate) || 0,
       getfundEnabled: currentStore?.getfund_enabled === 1,
@@ -403,7 +404,7 @@ export default function POSPage({ onNavigate }: { onNavigate?: (page: string) =>
       covidLevyRate: Number(currentStore?.covid_levy_rate) || 0,
       inclusive: currentStore?.tax_inclusive_pricing !== 0,
     });
-  }, [currentStore?.vat_rate, currentStore?.nhil_enabled, currentStore?.nhil_rate, currentStore?.getfund_enabled, currentStore?.getfund_rate, currentStore?.covid_levy_enabled, currentStore?.covid_levy_rate, currentStore?.tax_inclusive_pricing, setTaxConfig]);
+  }, [currentStore?.vat_rate, currentStore?.vat_enabled, currentStore?.nhil_enabled, currentStore?.nhil_rate, currentStore?.getfund_enabled, currentStore?.getfund_rate, currentStore?.covid_levy_enabled, currentStore?.covid_levy_rate, currentStore?.tax_inclusive_pricing, setTaxConfig]);
 
   useEffect(() => {
     void loadProducts();

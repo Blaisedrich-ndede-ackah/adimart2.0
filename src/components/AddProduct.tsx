@@ -42,7 +42,12 @@ const WHOLESALE_MODES: { value: WholesaleMode; label: string }[] = [
 
 export default function AddProduct({ isOpen, onClose, onSaved, editProduct, initialBarcode, categories }: AddProductProps) {
   const currencySymbol = getStoreCurrency(useAuthStore((s) => s.currentStore?.currency_code)).symbol;
-  const vatRate = Number(useAuthStore((s) => s.currentStore?.vat_rate) || 0);
+  const vatRate = useAuthStore((s) =>
+    (s.currentStore?.vat_enabled ?? (Number(s.currentStore?.vat_rate) > 0 ? 1 : 0)) === 1
+      ? Number(s.currentStore?.vat_rate) || 0
+      : 0
+  );
+  const defaultLeadTime = Number(useAuthStore((s) => s.currentStore?.default_lead_time_days) || 7);
   const currentUser = useAuthStore((s) => s.currentUser);
   const currentUserId = currentUser?.id;
   const [name, setName] = useState('');
@@ -53,6 +58,7 @@ export default function AddProduct({ isOpen, onClose, onSaved, editProduct, init
   const [sellingPriceTouched, setSellingPriceTouched] = useState(false);
   const [stockLevel, setStockLevel] = useState('');
   const [reorderLevel, setReorderLevel] = useState('0');
+  const [leadTimeDays, setLeadTimeDays] = useState('7');
   const [skuType, setSkuType] = useState('unit');
   const [packSize, setPackSize] = useState('1');
   const [trackExpiry, setTrackExpiry] = useState(false);
@@ -117,6 +123,7 @@ export default function AddProduct({ isOpen, onClose, onSaved, editProduct, init
         setSellingPriceTouched(false);
         setStockLevel(editProduct.stock_level.toString());
         setReorderLevel(String(editProduct.reorder_level ?? 0));
+        setLeadTimeDays(String(editProduct.lead_time_days ?? defaultLeadTime));
         setSkuType(editProduct.sku_type);
         setImageUrl(editProduct.image_url || '');
         setPackSize(String(editProduct.pack_size ?? 1));
@@ -167,6 +174,7 @@ export default function AddProduct({ isOpen, onClose, onSaved, editProduct, init
         setSellingPriceTouched(false);
         setStockLevel('');
         setReorderLevel('0');
+        setLeadTimeDays(String(defaultLeadTime));
         setSkuType('unit');
         setImageUrl('');
         setPackSize('1');
@@ -188,7 +196,7 @@ export default function AddProduct({ isOpen, onClose, onSaved, editProduct, init
         barcodeInputRef.current?.select();
       });
     }
-  }, [isOpen, editProduct, initialBarcode, stopCameraScanner]);
+  }, [isOpen, editProduct, initialBarcode, defaultLeadTime, stopCameraScanner]);
 
   const applyHandheldBarcode = useCallback((code: string) => {
     const cleaned = code.trim();
@@ -360,6 +368,7 @@ export default function AddProduct({ isOpen, onClose, onSaved, editProduct, init
       const taxFields = {
         tax_category: taxCategory,
         tax_rate_override: taxRateOverride.trim() ? Math.max(0, Math.min(100, Number(taxRateOverride) || 0)) : null,
+        lead_time_days: Math.max(1, Math.min(365, Math.floor(Number(leadTimeDays) || defaultLeadTime))),
         seo_slug: seoSlug.trim().toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, ''),
         seo_meta_title: seoTitle.trim().slice(0, 70),
         seo_meta_description: seoDescription.trim().slice(0, 180),
@@ -685,6 +694,11 @@ export default function AddProduct({ isOpen, onClose, onSaved, editProduct, init
                 className="w-full px-4 py-3 border border-gray-300 rounded-xl text-sm focus:ring-2 focus:ring-primary outline-none"
               />
               <p className="mt-1 text-[11px] text-gray-500">Suggest restocking when available stock reaches this quantity. Set to 0 to disable.</p>
+            </div>
+            <div>
+              <label className="text-sm font-medium text-gray-700 mb-1.5 block">Supplier lead time (days)</label>
+              <input type="number" min="1" max="365" step="1" value={leadTimeDays} onChange={(event) => setLeadTimeDays(event.target.value)} className="w-full rounded-xl border border-gray-300 px-4 py-3 text-sm focus:ring-2 focus:ring-primary outline-none" />
+              <p className="mt-1 text-[11px] text-gray-500">Used to calculate how much to reorder before the next delivery.</p>
             </div>
             <div>
               <label className="text-sm font-medium text-gray-700 mb-1.5 block">Unit Type</label>

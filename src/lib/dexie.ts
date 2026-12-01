@@ -96,6 +96,10 @@ export interface LocalStore {
   cashiers_can_record_expenses?: number;
   /** VAT percent folded into selling prices. 0 leaves prices unchanged. */
   vat_rate?: number;
+  vat_enabled?: number;
+  tax_tin?: string;
+  default_lead_time_days?: number;
+  qr_payment_timeout_minutes?: number;
   nhil_enabled?: number;
   nhil_rate?: number;
   getfund_enabled?: number;
@@ -396,6 +400,9 @@ export interface LocalProduct {
   /** List this product on the public e-commerce storefront */
   sell_online?: number;
   reorder_level?: number;
+  lead_time_days?: number;
+  avg_daily_sales_30d?: number;
+  last_forecast_calculated_at?: string | null;
   /** Selling unit: pcs, kg, litre, olonka, and so on. */
   unit?: string;
   /** 1 when the POS may sell fractional quantities such as 2.5 kg. */
@@ -621,6 +628,10 @@ export interface LocalTransaction {
   other_charges_total?: number;
   tax_total?: number;
   tax_breakdown_json?: string;
+  qr_payment_reference?: string;
+  qr_payment_status?: 'pending' | 'completed' | 'expired' | 'cancelled';
+  qr_payment_method?: 'momo' | 'paystack' | 'bank';
+  qr_expires_at?: string | null;
   payment_method: PaymentMethod;
   cash_amount: number;
   paystack_amount: number;
@@ -1573,6 +1584,19 @@ class AdimatDB extends Dexie {
         customer_opening_payments: 'id, store_id, customer_id, account_receipt_id, created_at, synced, [store_id+entry_type+created_at]',
         expenses: 'id, store_id, category, expense_date, created_at, synced, [store_id+created_at]',
       });
+      /* Version 34 — tax registration, forecast lead times, and QR payment audit fields. */
+      this.version(34).stores({}).upgrade(async (tx) => {
+        await tx.table('stores').toCollection().modify((store: LocalStore) => {
+          if (!Number.isFinite(Number(store.default_lead_time_days))) store.default_lead_time_days = 7;
+          if (!Number.isFinite(Number(store.qr_payment_timeout_minutes))) store.qr_payment_timeout_minutes = 15;
+          if (store.vat_enabled !== 0 && store.vat_enabled !== 1) store.vat_enabled = Number(store.vat_rate) > 0 ? 1 : 0;
+          if (typeof store.tax_tin !== 'string') store.tax_tin = '';
+        });
+        await tx.table('products').toCollection().modify((product: LocalProduct) => {
+          if (!Number.isFinite(Number(product.lead_time_days))) product.lead_time_days = 7;
+          if (!Number.isFinite(Number(product.avg_daily_sales_30d))) product.avg_daily_sales_30d = 0;
+        });
+      });
   }
 }
 
@@ -1853,6 +1877,8 @@ export async function createStoreWithOwner(
     closing_sms_time: '20:00',
     cashiers_can_record_expenses: 1,
     vat_rate: 0,
+    vat_enabled: 0,
+    tax_tin: '',
     nhil_enabled: 0,
     nhil_rate: 2.5,
     getfund_enabled: 0,
@@ -1860,6 +1886,8 @@ export async function createStoreWithOwner(
     covid_levy_enabled: 0,
     covid_levy_rate: 0,
     tax_inclusive_pricing: 1,
+    default_lead_time_days: 7,
+    qr_payment_timeout_minutes: 15,
     writeoff_enabled: 1,
     bundles_enabled: 1,
     digital_receipt_enabled: 1,
@@ -3512,15 +3540,15 @@ const OPTIONAL_CLOUD_TABLES = new Set([
 ]);
 
 const OPTIONAL_PUSH_COLUMNS: Record<string, string[]> = {
-  stores: ['loyalty_earn_rate', 'loyalty_redeem_value', 'credit_limit_action', 'closing_sms_enabled', 'closing_sms_time', 'cashiers_can_record_expenses', 'vat_rate', 'nhil_enabled', 'nhil_rate', 'getfund_enabled', 'getfund_rate', 'covid_levy_enabled', 'covid_levy_rate', 'tax_inclusive_pricing', 'pickup_verification_enabled', 'pickup_token_ttl_minutes', 'writeoff_enabled', 'bundles_enabled', 'digital_receipt_enabled', 'receipt_token_ttl_hours', 'seo_meta_title', 'seo_meta_description', 'og_image_url'],
+  stores: ['loyalty_earn_rate', 'loyalty_redeem_value', 'credit_limit_action', 'closing_sms_enabled', 'closing_sms_time', 'cashiers_can_record_expenses', 'vat_rate', 'vat_enabled', 'tax_tin', 'default_lead_time_days', 'qr_payment_timeout_minutes', 'nhil_enabled', 'nhil_rate', 'getfund_enabled', 'getfund_rate', 'covid_levy_enabled', 'covid_levy_rate', 'tax_inclusive_pricing', 'pickup_verification_enabled', 'pickup_token_ttl_minutes', 'writeoff_enabled', 'bundles_enabled', 'digital_receipt_enabled', 'receipt_token_ttl_hours', 'seo_meta_title', 'seo_meta_description', 'og_image_url'],
   expenses: ['expense_date', 'payment_method'],
-  products: ['unit', 'allow_decimal', 'tax_category', 'tax_rate_override', 'seo_slug', 'seo_meta_title', 'seo_meta_description', 'is_rentable', 'rental_rate_daily', 'rental_rate_weekly', 'rental_rate_monthly', 'deposit_amount'],
+  products: ['unit', 'allow_decimal', 'tax_category', 'tax_rate_override', 'lead_time_days', 'avg_daily_sales_30d', 'last_forecast_calculated_at', 'seo_slug', 'seo_meta_title', 'seo_meta_description', 'is_rentable', 'rental_rate_daily', 'rental_rate_weekly', 'rental_rate_monthly', 'deposit_amount'],
   customers: ['loyalty_points_balance', 'credit_limit', 'credit_terms_days', 'tax_exempt'],
   transactions: [
     'void_status', 'void_reason', 'void_requested_by', 'void_requested_by_name', 'void_requested_at',
     'voided_by', 'voided_by_name', 'voided_at', 'loyalty_points_earned', 'loyalty_points_redeemed',
     'loyalty_redeem_amount', 'promotion_discount', 'promotion_summary', 'coupon_code', 'credit_due_date',
-    'tax_total', 'tax_breakdown_json',
+    'tax_total', 'tax_breakdown_json', 'qr_payment_reference', 'qr_payment_status', 'qr_payment_method', 'qr_expires_at',
     'gift_card_amount', 'gift_card_code',
   ],
   transaction_items: ['variant_id', 'measure_unit', 'list_unit_price', 'promotion_label', 'serial_number', 'bundle_id', 'tax_amount', 'tax_rate'],
@@ -4093,6 +4121,10 @@ export async function syncToSupabase(opts?: { skipPing?: boolean; skipCanonicali
           closing_sms_time: store.closing_sms_time || '20:00',
           cashiers_can_record_expenses: (store.cashiers_can_record_expenses ?? 1) === 1,
           vat_rate: Math.max(0, Math.min(100, Number(store.vat_rate) || 0)),
+          vat_enabled: (store.vat_enabled ?? (Number(store.vat_rate) > 0 ? 1 : 0)) === 1,
+          tax_tin: String(store.tax_tin || ''),
+          default_lead_time_days: Math.max(1, Math.min(365, Math.floor(Number(store.default_lead_time_days) || 7))),
+          qr_payment_timeout_minutes: Math.max(1, Math.min(60, Math.floor(Number(store.qr_payment_timeout_minutes) || 15))),
           nhil_enabled: store.nhil_enabled === 1,
           nhil_rate: Math.max(0, Math.min(100, Number(store.nhil_rate ?? 2.5) || 0)),
           getfund_enabled: store.getfund_enabled === 1,
@@ -4250,6 +4282,9 @@ export async function syncToSupabase(opts?: { skipPing?: boolean; skipCanonicali
         wholesale_tiers_json: p.wholesale_tiers_json || '[]',
         sell_online: (p.sell_online ?? 0) === 1,
         reorder_level: Number(p.reorder_level) || 0,
+        lead_time_days: Math.max(1, Math.min(365, Math.floor(Number(p.lead_time_days) || 7))),
+        avg_daily_sales_30d: Math.max(0, Number(p.avg_daily_sales_30d) || 0),
+        last_forecast_calculated_at: p.last_forecast_calculated_at || null,
         unit: p.unit || 'pcs',
         allow_decimal: (p.allow_decimal ?? 0) === 1,
         is_rentable: (p.is_rentable ?? 0) === 1,
@@ -4691,6 +4726,10 @@ export async function syncToSupabase(opts?: { skipPing?: boolean; skipCanonicali
         promotion_discount: Number(t.promotion_discount) || 0,
         promotion_summary: t.promotion_summary || '',
         coupon_code: t.coupon_code || '',
+        qr_payment_reference: t.qr_payment_reference || '',
+        qr_payment_status: t.qr_payment_status || null,
+        qr_payment_method: t.qr_payment_method || null,
+        qr_expires_at: t.qr_expires_at || null,
         credit_due_date: t.credit_due_date || null,
         created_at: t.created_at,
         updated_at: t.updated_at || t.created_at,
@@ -5306,6 +5345,16 @@ export async function syncFromSupabase(opts?: {
           remoteStore.vat_rate == null
             ? (localStore?.vat_rate ?? 0)
             : Math.max(0, Math.min(100, Number(remoteStore.vat_rate) || 0)),
+        vat_enabled: remoteStore.vat_enabled == null
+          ? (localStore?.vat_enabled ?? (Number(remoteStore.vat_rate) > 0 ? 1 : 0))
+          : remoteStore.vat_enabled ? 1 : 0,
+        tax_tin: String(remoteStore.tax_tin ?? localStore?.tax_tin ?? ''),
+        default_lead_time_days: remoteStore.default_lead_time_days == null
+          ? (localStore?.default_lead_time_days ?? 7)
+          : Math.max(1, Math.min(365, Math.floor(Number(remoteStore.default_lead_time_days) || 7))),
+        qr_payment_timeout_minutes: remoteStore.qr_payment_timeout_minutes == null
+          ? (localStore?.qr_payment_timeout_minutes ?? 15)
+          : Math.max(1, Math.min(60, Math.floor(Number(remoteStore.qr_payment_timeout_minutes) || 15))),
         nhil_enabled: remoteStore.nhil_enabled == null ? (localStore?.nhil_enabled ?? 0) : remoteStore.nhil_enabled ? 1 : 0,
         nhil_rate: remoteStore.nhil_rate == null ? (localStore?.nhil_rate ?? 2.5) : Math.max(0, Math.min(100, Number(remoteStore.nhil_rate) || 0)),
         getfund_enabled: remoteStore.getfund_enabled == null ? (localStore?.getfund_enabled ?? 0) : remoteStore.getfund_enabled ? 1 : 0,
@@ -5498,6 +5547,9 @@ export async function syncFromSupabase(opts?: {
             wholesale_tiers_json: (local.wholesale_tiers_json as string) || '[]',
             sell_online: local.sell_online ? 1 : 0,
             reorder_level: Math.max(0, Math.floor(Number(local.reorder_level) || 0)),
+            lead_time_days: Math.max(1, Math.min(365, Math.floor(Number(local.lead_time_days) || 7))),
+            avg_daily_sales_30d: Math.max(0, Number(local.avg_daily_sales_30d) || 0),
+            last_forecast_calculated_at: (local.last_forecast_calculated_at as string) || null,
             unit: 'unit' in local
               ? (typeof local.unit === 'string' && local.unit ? local.unit : 'pcs')
               : undefined,
@@ -5586,6 +5638,14 @@ export async function syncFromSupabase(opts?: {
           promotion_summary: 'promotion_summary' in row ? String(row.promotion_summary || '') : undefined,
           coupon_code: 'coupon_code' in row ? String(row.coupon_code || '') : undefined,
           tax_total: 'tax_total' in row ? Number(row.tax_total) || 0 : undefined,
+          qr_payment_reference: 'qr_payment_reference' in row ? String(row.qr_payment_reference || '') : undefined,
+          qr_payment_status: row.qr_payment_status === 'pending' || row.qr_payment_status === 'completed' || row.qr_payment_status === 'expired' || row.qr_payment_status === 'cancelled'
+            ? row.qr_payment_status
+            : undefined,
+          qr_payment_method: row.qr_payment_method === 'momo' || row.qr_payment_method === 'paystack' || row.qr_payment_method === 'bank'
+            ? row.qr_payment_method
+            : undefined,
+          qr_expires_at: typeof row.qr_expires_at === 'string' ? row.qr_expires_at : null,
           gift_card_amount: 'gift_card_amount' in row ? Number(row.gift_card_amount) || 0 : undefined,
           gift_card_code: 'gift_card_code' in row ? String(row.gift_card_code || '') : undefined,
           tax_breakdown_json: 'tax_breakdown_json' in row
