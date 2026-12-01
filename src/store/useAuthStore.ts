@@ -35,6 +35,7 @@ interface AuthState {
   isAuthenticated: boolean;
   isStoreSetup: boolean;
   loginError: string;
+  loginEvent: number;
   startupError: string;
   isLoading: boolean;
   
@@ -77,6 +78,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
   isAuthenticated: false,
   isStoreSetup: false,
   loginError: '',
+  loginEvent: 0,
   startupError: '',
   isLoading: true,
 
@@ -201,7 +203,8 @@ export const useAuthStore = create<AuthState>((set, get) => ({
         currentUser: user, 
         currentStore: store,
         isAuthenticated: true, 
-        loginError: '' 
+        loginError: '',
+        loginEvent: get().loginEvent + 1,
       });
       if (store?.id) {
         recordLogin({
@@ -237,6 +240,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       currentStore: store,
       isAuthenticated: true,
       loginError: '',
+      loginEvent: get().loginEvent + 1,
     });
     if (store?.id) {
       recordLogin({

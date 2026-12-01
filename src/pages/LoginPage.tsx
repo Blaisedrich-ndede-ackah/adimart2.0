@@ -151,6 +151,7 @@ export default function LoginPage({ onOpenAdmin, onOpenAgent, onWarehouseLoginSu
           currentUser: user,
           isAuthenticated: true,
           loginError: '',
+          loginEvent: useAuthStore.getState().loginEvent + 1,
         });
       } else {
         setBiometricError(t('login.userNotFound'));

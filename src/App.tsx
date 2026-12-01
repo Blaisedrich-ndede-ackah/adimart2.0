@@ -1,4 +1,5 @@
 import { lazy, Suspense, useState, useEffect, type ReactNode } from 'react';
+import { X } from 'lucide-react';
 import { useAuthStore } from '@/store/useAuthStore';
 import { initAutoSync, startLiveStockSync, stopAutoSync, triggerPushSync } from '@/lib/sync';
 import { sendDeviceHeartbeat } from '@/lib/devicePresence';
@@ -151,10 +152,59 @@ function userNeedsPhone(user: { phone?: string | null } | null | undefined): boo
 }
 
 export default function App() {
-  if (isCustomerDisplayRoute()) return <CustomerDisplayRoute />;
   const receiptToken = readReceiptToken();
-  if (receiptToken) return <Suspense fallback={<div className="min-h-screen bg-gray-50" />}><ReceiptPage token={receiptToken} /></Suspense>;
-  return <AuthenticatedApp />;
+  return (
+    <>
+      <LoginGreeting />
+      {isCustomerDisplayRoute() ? <CustomerDisplayRoute /> : receiptToken ? (
+        <Suspense fallback={<div className="min-h-screen bg-gray-50" />}><ReceiptPage token={receiptToken} /></Suspense>
+      ) : <AuthenticatedApp />}
+    </>
+  );
+}
+
+function LoginGreeting() {
+  const loginEvent = useAuthStore((state) => state.loginEvent);
+  const [open, setOpen] = useState(false);
+
+  useEffect(() => {
+    if (loginEvent > 0) setOpen(true);
+  }, [loginEvent]);
+
+  if (!open) return null;
+
+  return (
+    <div className="fixed inset-0 z-[100] flex items-center justify-center bg-slate-950/65 p-4 backdrop-blur-sm" role="presentation">
+      <section
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="christmas-greeting-title"
+        className="relative w-full max-w-lg overflow-hidden rounded-3xl border border-emerald-100 bg-white p-6 shadow-2xl sm:p-8"
+      >
+        <button
+          type="button"
+          onClick={() => setOpen(false)}
+          aria-label="Close Christmas message"
+          className="absolute right-4 top-4 rounded-full p-2 text-slate-500 transition hover:bg-slate-100 hover:text-slate-900"
+        >
+          <X className="h-5 w-5" />
+        </button>
+        <img src="/adimat-christmas-wordmark.png" alt="Adimat Christmas logo" className="mb-4 h-20 w-20 object-contain" />
+        <p className="text-xs font-bold uppercase tracking-[0.18em] text-red-700">Season’s greetings</p>
+        <h2 id="christmas-greeting-title" className="mt-2 text-2xl font-bold text-emerald-950">Merry Christmas!</h2>
+        <p className="mt-4 text-sm leading-7 text-slate-700">
+          Merry Christmas from the entire ADIMAT team. Thank you for choosing to trust our brand in your daily business operations. We are genuinely happy to work with you and support your business. May this Christmas season bring peace and joy to you and your loved ones. We wish you smooth operations and a productive season ahead.
+        </p>
+        <button
+          type="button"
+          onClick={() => setOpen(false)}
+          className="mt-6 min-h-12 w-full rounded-xl bg-emerald-800 px-5 py-3 font-semibold text-white transition hover:bg-emerald-900"
+        >
+          Continue
+        </button>
+      </section>
+    </div>
+  );
 }
 
 function CustomerDisplayRoute() {

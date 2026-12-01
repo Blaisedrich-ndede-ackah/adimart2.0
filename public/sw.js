@@ -1,4 +1,4 @@
-const CACHE_NAME = 'adimat-v14';
+const CACHE_NAME = 'adimat-v15';
 const CAMPAIGN_MEDIA_CACHE = 'adimat-campaign-media-v1';
 const OFFLINE_URL = '/';
 const PRECACHE_MANIFEST_URL = '/precache-manifest.json';
@@ -9,8 +9,13 @@ const PRECACHE_ASSETS = [
   '/manifest.json',
   '/icon-192x192.png',
   '/icon-512x512.png',
+  '/icon-maskable-512x512.png',
   '/apple-touch-icon.png',
-  '/logo.png'
+  '/apple-touch-icon-152.png',
+  '/apple-touch-icon-167.png',
+  '/apple-touch-icon-180.png',
+  '/logo.png',
+  '/adimat-christmas-wordmark.png'
 ];
 
 self.addEventListener('install', (event) => {

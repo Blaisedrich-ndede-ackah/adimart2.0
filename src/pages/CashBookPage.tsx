@@ -405,11 +405,15 @@ export default function CashBookPage() {
             <p className="text-[11px] text-slate-400 mt-1">(Total Income − Total Expense)</p>
           </div>
           <div className="grid grid-cols-2 divide-x divide-slate-100">
-            <div className="px-4 py-4 text-center">
-              <p className="text-sm text-slate-500">Income</p>
-              <p className="text-xl font-bold text-emerald-600 mt-1">{money(totals.income)}</p>
+            <div className="bg-emerald-50/70 px-4 py-4 text-center">
+              <p className="text-sm font-semibold text-emerald-700">Income</p>
+              <p className="text-xl font-bold text-emerald-700 mt-1">{money(totals.income)}</p>
             </div>
-            <div className="grid grid-cols-2 divide-x divide-slate-100 border-t border-slate-100">
+            <div className="bg-red-50/70 px-4 py-4 text-center">
+              <p className="text-sm font-semibold text-red-700">Expense</p>
+              <p className="text-xl font-bold text-red-600 mt-1">{money(totals.expense)}</p>
+            </div>
+            <div className="col-span-2 grid grid-cols-2 divide-x divide-slate-100 border-t border-slate-100">
               <div className="px-4 py-3 text-center">
                 <p className="text-xs text-slate-500">Cash volume</p>
                 <p className={`text-base font-bold mt-1 ${totals.cashVolume < 0 ? 'text-red-500' : 'text-slate-900'}`}>
@@ -422,10 +426,6 @@ export default function CashBookPage() {
                   {money(totals.bankVolume)}
                 </p>
               </div>
-            </div>
-            <div className="px-4 py-4 text-center">
-              <p className="text-sm text-slate-500">Expense</p>
-              <p className="text-xl font-bold text-red-500 mt-1">{money(totals.expense)}</p>
             </div>
           </div>
         </div>
