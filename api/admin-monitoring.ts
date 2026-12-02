@@ -1,5 +1,6 @@
 import { handleAdminActiveDevices } from '../src/server/adminActiveDevices';
 import { handleAdminActivityLog } from '../src/server/adminActivityLog';
+import { handleDevicePresence } from '../src/server/devicePresence';
 
 interface ApiRequest {
   method?: string;
@@ -25,6 +26,9 @@ export default function handler(request: ApiRequest, response: ApiResponse): Pro
   }
   if (action === 'activity-log' || path.endsWith('/admin-activity-log')) {
     return handleAdminActivityLog(request, response);
+  }
+  if (action === 'device-presence' || path.endsWith('/user-device-presence')) {
+    return handleDevicePresence(request, response);
   }
 
   response.status(404).json({ error: 'Unknown admin monitoring action.' });

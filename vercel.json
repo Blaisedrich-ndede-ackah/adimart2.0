@@ -13,6 +13,14 @@
       "destination": "/api/admin-monitoring?action=activity-log"
     },
     {
+      "source": "/api/user-device-presence",
+      "destination": "/api/admin-monitoring?action=device-presence"
+    },
+    {
+      "source": "/api/paystack-return",
+      "destination": "/api/paystack-webhook?__route=return"
+    },
+    {
       "source": "/api/store-momo-payout",
       "destination": "/api/shop-checkout?action=store-momo-payout"
     },

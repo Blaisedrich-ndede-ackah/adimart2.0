@@ -1,4 +1,4 @@
-import { handlePaystackWebhook, type ApiRequest, type ApiResponse } from '../src/server/shop';
+import { handlePaystackReturn, handlePaystackWebhook, type ApiRequest, type ApiResponse } from '../src/server/shop';
 
 export const config = { api: { bodyParser: false } };
 
@@ -13,6 +13,12 @@ async function rawBody(req: ApiRequest & AsyncIterable<Buffer | string> & { on?:
 }
 
 export default async function handler(req: ApiRequest & AsyncIterable<Buffer | string>, res: ApiResponse): Promise<void> {
+  const requestUrl = new URL(req.url || '/', 'http://localhost');
+  if (requestUrl.searchParams.get('__route') === 'return' || requestUrl.pathname.endsWith('/paystack-return')) {
+    handlePaystackReturn(req, res);
+    return;
+  }
+
   req.rawBody = await rawBody(req);
   return handlePaystackWebhook(req, res);
 }

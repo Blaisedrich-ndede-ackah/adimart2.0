@@ -40,7 +40,7 @@ function objectBody(value: unknown): Record<string, unknown> {
 }
 
 function cleanEnv(value: string | undefined): string {
-  return (value || '').trim().replace(/^["']+|["']+$/g, '');
+  return (value || '').trim().replace(/^['"]+|['"]+$/g, '');
 }
 
 function serviceDatabase(): SupabaseClient {
@@ -79,7 +79,7 @@ function migrationHint(message: string): string {
   return message || 'Could not record this device session.';
 }
 
-export default async function handler(request: ApiRequest, response: ApiResponse): Promise<void> {
+export async function handleDevicePresence(request: ApiRequest, response: ApiResponse): Promise<void> {
   response.setHeader('Cache-Control', 'no-store');
   if (request.method !== 'POST') {
     response.status(405).json({ error: 'Method not allowed.' });
