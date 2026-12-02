@@ -1,4 +1,17 @@
 -- Keep public contact details readable while moving SMS credentials behind server APIs.
+CREATE TABLE IF NOT EXISTS public.platform_settings (
+  id TEXT PRIMARY KEY DEFAULT 'main',
+  contact_whatsapp VARCHAR(50) DEFAULT '',
+  contact_email VARCHAR(255) DEFAULT '',
+  mnotify_api_key TEXT DEFAULT '',
+  mnotify_sender_id VARCHAR(11) DEFAULT 'Adimat',
+  updated_at TIMESTAMPTZ DEFAULT NOW()
+);
+
+INSERT INTO public.platform_settings (id, contact_whatsapp, contact_email, mnotify_api_key, mnotify_sender_id)
+VALUES ('main', '', '', '', 'Adimat')
+ON CONFLICT (id) DO NOTHING;
+
 ALTER TABLE public.platform_settings ENABLE ROW LEVEL SECURITY;
 
 DROP POLICY IF EXISTS "platform_settings_select" ON public.platform_settings;
@@ -15,6 +28,7 @@ CREATE POLICY "platform_settings_public_contact_read"
 REVOKE ALL ON TABLE public.platform_settings FROM PUBLIC, anon, authenticated;
 GRANT SELECT (id, contact_whatsapp, contact_email, mnotify_sender_id, updated_at)
   ON public.platform_settings TO anon, authenticated;
+GRANT ALL ON TABLE public.platform_settings TO service_role;
 
 CREATE TABLE IF NOT EXISTS public.subscription_expiry_sms (
   store_id TEXT NOT NULL,
