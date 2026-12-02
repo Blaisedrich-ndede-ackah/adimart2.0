@@ -8,7 +8,6 @@ import {
   updateUserPin,
   type LocalUser,
 } from '@/lib/dexie';
-import { sendSmsViaMnotify } from '@/lib/mnotify';
 import { isValidGhanaPhone, normalizeGhanaPhone } from '@/lib/platformSettings';
 import { isSupabaseConfigured, supabase } from '@/lib/supabase';
 import { cashbookAccessFromCloud, customerPaymentsAccessFromCloud } from '@/lib/staffAccess';
@@ -19,8 +18,7 @@ const OTP_TTL_MS = 5 * 60 * 1000;
 interface PendingPinReset {
   userId: string;
   storeId: string;
-  phone: string;
-  code: string;
+  resetId: string;
   expiresAt: number;
 }
 
@@ -29,7 +27,7 @@ function readPending(): PendingPinReset | null {
     const raw = sessionStorage.getItem(OTP_KEY);
     if (!raw) return null;
     const parsed = JSON.parse(raw) as PendingPinReset;
-    if (!parsed?.code || !parsed.expiresAt || Date.now() > parsed.expiresAt) {
+    if (!parsed?.resetId || !parsed.expiresAt || Date.now() > parsed.expiresAt) {
       sessionStorage.removeItem(OTP_KEY);
       return null;
     }
@@ -45,10 +43,6 @@ function writePending(value: PendingPinReset): void {
 
 export function clearPinResetOtp(): void {
   sessionStorage.removeItem(OTP_KEY);
-}
-
-function generateOtp(): string {
-  return String(Math.floor(1000 + Math.random() * 9000));
 }
 
 async function findUserByPhoneForCurrentStore(phoneRaw: string): Promise<LocalUser | null> {
@@ -118,26 +112,20 @@ export async function requestPinResetOtp(
     };
   }
 
-  const code = generateOtp();
-  const sms = await sendSmsViaMnotify(
-    phoneRaw,
-    `Adimat PIN reset code: ${code}. Valid for 5 minutes. If you did not request this, ignore.`
-  );
-
-  if (!sms.success) {
-    return {
-      success: false,
-      message: sms.error || 'Could not send SMS. Ask your admin to configure mNotify.',
-    };
+  try {
+    const response = await fetch('/api/pin-reset', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'request', storeId, phone: phoneRaw }),
+    });
+    const result = await response.json() as { resetId?: string; userId?: string; error?: string };
+    if (!response.ok || !result.resetId || !result.userId) {
+      return { success: false, message: result.error || 'Could not send a reset code. Ask your admin to configure server-side mNotify.' };
+    }
+    writePending({ userId: result.userId, storeId, resetId: result.resetId, expiresAt: Date.now() + OTP_TTL_MS });
+  } catch {
+    return { success: false, message: 'The secure PIN reset service could not be reached.' };
   }
-
-  writePending({
-    userId: user.id,
-    storeId,
-    phone: normalizeGhanaPhone(phoneRaw),
-    code,
-    expiresAt: Date.now() + OTP_TTL_MS,
-  });
 
   return { success: true, message: 'A 4-digit code was sent by SMS.' };
 }
@@ -150,9 +138,6 @@ export async function confirmPinResetWithOtp(
   if (!pending) {
     return { success: false, message: 'Code expired. Request a new one.' };
   }
-  if (code.trim() !== pending.code) {
-    return { success: false, message: 'Incorrect code.' };
-  }
   if (!/^\d{4}$/.test(newPin)) {
     return { success: false, message: 'New PIN must be 4 digits.' };
   }
@@ -163,6 +148,19 @@ export async function confirmPinResetWithOtp(
     return { success: false, message: 'Store changed. Start PIN reset again.' };
   }
 
+  try {
+    const response = await fetch('/api/pin-reset', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'verify', resetId: pending.resetId, code: code.trim() }),
+    });
+    const result = await response.json() as { userId?: string; storeId?: string; error?: string };
+    if (!response.ok || result.userId !== pending.userId || result.storeId !== pending.storeId) {
+      return { success: false, message: result.error || 'The reset code could not be verified.' };
+    }
+  } catch {
+    return { success: false, message: 'The secure PIN reset service could not be reached.' };
+  }
   await updateUserPin(pending.userId, newPin);
   clearPinResetOtp();
   return { success: true, message: 'PIN updated. Sign in with your new PIN.' };

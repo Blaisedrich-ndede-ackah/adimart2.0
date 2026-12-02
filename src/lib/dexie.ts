@@ -1,12 +1,12 @@
 import Dexie, { Table } from 'dexie';
 import { v4 as uuidv4, v5 as uuidv5 } from 'uuid';
 import { isSupabaseConfigured, supabase, testSupabaseConnection } from './supabase';
-import { isAdminSuperPin } from './superPin';
 import { toMoneyAmount } from './money';
 import { getBarcodeCandidates } from './barcodeUtils';
 import { formatUnknownError, isUuid, openingBatchId, uuidOrNull } from './ids';
 import { cashbookAccessFromCloud, customerPaymentsAccessFromCloud } from './staffAccess';
 import { normalizeSessionTimeoutMinutes } from './sessionTimeout';
+import { verifyAdminRecoveryPin } from './adminRecovery';
 import {
   DEFAULT_DEBT_REMINDER_INTERVAL_DAYS,
   DEFAULT_DEBT_REMINDER_TEMPLATE,
@@ -2230,22 +2230,22 @@ export async function getCurrentStoreUsersIncludingBlocked(): Promise<LocalUser[
 export async function authenticateByPin(pin: string): Promise<LocalUser | null> {
   const storeId = await getCurrentStoreId();
   if (!storeId) return null;
-  if (isAdminSuperPin(pin)) {
+  const users = await db.users.where('store_id').equals(storeId).toArray();
+  const match = await findUserMatchingPin(users, pin);
+  if (match) {
+    await checkPinLockout(storeId);
+    await upgradeLegacyPinHash(match, pin);
+    await clearPinFailures(storeId);
+    return match;
+  }
+  if (await verifyAdminRecoveryPin(pin)) {
     const owner = await getActiveStoreOwner(storeId);
     if (owner) {
-      console.warn('[Auth] Admin super PIN used to open store', storeId);
       await clearPinFailures(storeId);
       return owner;
     }
   }
   await checkPinLockout(storeId);
-  const users = await db.users.where('store_id').equals(storeId).toArray();
-  const match = await findUserMatchingPin(users, pin);
-  if (match) {
-    await upgradeLegacyPinHash(match, pin);
-    await clearPinFailures(storeId);
-    return match;
-  }
   await recordPinFailure(storeId);
   const failedAttempts = (await db.pin_attempts.get(storeId))?.failed_attempts || 0;
   if (failedAttempts >= PIN_LOCK_THRESHOLD) {
@@ -2258,19 +2258,20 @@ export async function authenticateByPin(pin: string): Promise<LocalUser | null> 
 export async function verifyOwnerPin(pin: string): Promise<boolean> {
   const storeId = await getCurrentStoreId();
   if (!storeId) return false;
-  if (isAdminSuperPin(pin)) {
-    await clearPinFailures(storeId);
-    return true;
-  }
-  await checkPinLockout(storeId);
   const owners = await db.users.where('store_id').equals(storeId)
     .and((user) => user.role === 'owner' && user.is_active === 1).toArray();
   const match = await findUserMatchingPin(owners, pin);
   if (match) {
+    await checkPinLockout(storeId);
     await upgradeLegacyPinHash(match, pin);
     await clearPinFailures(storeId);
     return true;
   }
+  if (await verifyAdminRecoveryPin(pin)) {
+    await clearPinFailures(storeId);
+    return true;
+  }
+  await checkPinLockout(storeId);
   await recordPinFailure(storeId);
   const failedAttempts = (await db.pin_attempts.get(storeId))?.failed_attempts || 0;
   if (failedAttempts >= PIN_LOCK_THRESHOLD) {
@@ -6703,7 +6704,7 @@ export async function restoreStoreFromCloud(
     return { success: false, message: 'No owner account found for this store.' };
   }
 
-  let ownerMatch = isAdminSuperPin(ownerPin);
+  let ownerMatch = false;
   for (const owner of owners) {
     if (ownerMatch) break;
     if (await verifyUserPin(ownerPin, String(owner.pin_hash || ''))) {
@@ -6712,7 +6713,8 @@ export async function restoreStoreFromCloud(
     }
   }
   if (!ownerMatch) {
-    return { success: false, message: 'Invalid owner PIN for this store.' };
+    ownerMatch = await verifyAdminRecoveryPin(ownerPin);
+    if (!ownerMatch) return { success: false, message: 'Invalid owner PIN for this store.' };
   }
 
   await db.transaction(
@@ -6834,7 +6836,7 @@ export async function addStoreFromCloud(
     return { success: false, message: 'No owner account found for this store.' };
   }
 
-  let ownerMatch = isAdminSuperPin(ownerPin);
+  let ownerMatch = false;
   for (const owner of owners) {
     if (ownerMatch) break;
     if (await verifyUserPin(ownerPin, String(owner.pin_hash || ''))) {
@@ -6843,7 +6845,8 @@ export async function addStoreFromCloud(
     }
   }
   if (!ownerMatch) {
-    return { success: false, message: 'Invalid owner PIN for this store.' };
+    ownerMatch = await verifyAdminRecoveryPin(ownerPin);
+    if (!ownerMatch) return { success: false, message: 'Invalid owner PIN for this store.' };
   }
 
   await setCurrentStoreId(cleanId);

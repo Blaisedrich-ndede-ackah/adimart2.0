@@ -92,7 +92,7 @@ The portal runs entirely in the browser as a static client, with IndexedDB (Dexi
 | Paystack | Store subscription checkout (MoMo, card, bank, USSD, QR) + transaction verification | `src/lib/paystack.ts` |
 | Mobile Money | Agent withdrawal destination (agent-registered number) | Withdrawal request → admin approval → payout reference |
 | WhatsApp | Share invoice PDF link via `wa.me` | Invoice UI |
-| mNotify | SMS alerts for withdrawal status | `platform_settings.mnotify_api_key`, `mnotify_sender_id` |
+| mNotify | SMS alerts for withdrawal status | Server-only `MNOTIFY_API_KEY` or protected `platform_settings.mnotify_api_key`; `mnotify_sender_id` |
 | Browser APIs | Camera, IndexedDB, Service Worker, optional WebAuthn | PWA shell |
 
 ---
@@ -504,7 +504,7 @@ All data access goes through the Supabase client (anon key + RLS). Recommended R
 
 - **Invoice PDF:** Generated client-side with `jspdf`/`html2canvas` (consistent with existing Adimat receipt generation). Format: `#INV-YYYYMMDD-XXXX`. Includes agent name, store/prospect details, subscription package, amount, due date, Paystack payment link / MoMo instructions.
 - **WhatsApp sharing:** `wa.me` deep link pre-filled with invoice link and message so the store owner can pay.
-- **SMS alerts:** Withdrawal status changes (approved/rejected/paid) sent via mNotify using `platform_settings.mnotify_api_key` / `mnotify_sender_id` (same mechanism already used for store alerts).
+- **SMS alerts:** Withdrawal status changes (approved/rejected/paid) sent by the session-checked Vercel API. mNotify credentials stay server-side; public clients can read only the sender ID.
 - **Follow-up reminders:** Surfaced in-app on the agent dashboard; optional SMS reminder on due date.
 
 ---
@@ -524,7 +524,7 @@ All data access goes through the Supabase client (anon key + RLS). Recommended R
 ## 10. Operations
 
 - **Build:** `npm run build` → Vite static assets with route-level chunks and an offline precache manifest → deploy the full `dist/` directory.
-- **Environment variables:** `VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY`, `VITE_PAYSTACK_PUBLIC_KEY`, `VITE_MNOTIFY_API_KEY` (optional SMS).
+- **Environment variables:** `VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY`, `VITE_PAYSTACK_PUBLIC_KEY`; configure `MNOTIFY_API_KEY` only as a private server variable for SMS.
 - **Deploy:** Static hosting (Vercel/Netlify or equivalent); PWA install via service worker.
 - **Migrations:** New SQL migration files following the `supabase-migrate-*.sql` naming convention for `agents`, `prospects`, `follow_ups`, `stores`, `invoices`, `payments`, `commissions`, `withdrawal_requests`, `commission_settings`.
 - **Sync health:** Monitor last sync, pending changes, and errors (reuse existing Adimat Settings → Cloud Sync health patterns).

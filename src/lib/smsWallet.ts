@@ -6,11 +6,9 @@
  */
 
 import { db } from '@/lib/dexie';
-import { sendBulkSmsViaMnotify, sendSmsViaMnotify } from '@/lib/mnotify';
 import { initializePaystack, resolvePaystackEmail } from '@/lib/paystack';
 import { isSupabaseConfigured, supabase } from '@/lib/supabase';
 import { useAuthStore } from '@/store/useAuthStore';
-import { smsCostPesewas } from './smsPricing';
 
 export {
   SMS_SEGMENT_LENGTH,
@@ -241,62 +239,32 @@ export async function sendStoreSms(input: {
   if (!message) {
     return { ok: false, error: 'Write a message before sending.', sentCount: 0, failedCount: recipients.length, recipientCount: recipients.length, retryable: false };
   }
-  const cost = smsCostPesewas(message, recipients.length);
   let balancePesewas: number | undefined;
   try {
-    balancePesewas = await changeBalance(
-      input.storeId,
-      -cost,
-      input.kind,
-      'debit',
-      recipients.length,
-      message,
-    );
-  } catch (error) {
-    const text = error instanceof Error ? error.message : 'SMS credit could not be used.';
-    return {
-      ok: false,
-      error: text,
-      sentCount: 0,
-      failedCount: recipients.length,
-      recipientCount: recipients.length,
-      retryable: retryableMessage(text),
-    };
-  }
-
-  const sent = recipients.length === 1
-    ? await sendSmsViaMnotify(recipients[0], message)
-    : await sendBulkSmsViaMnotify(recipients, message);
-  const sentCount = 'sentCount' in sent ? sent.sentCount : (sent.success ? 1 : 0);
-  if (sent.success && sentCount > 0) {
-    return {
-      ok: true,
-      sentCount,
-      failedCount: 'failedCount' in sent ? sent.failedCount : 0,
-      recipientCount: recipients.length,
-      balancePesewas,
-      retryable: false,
-    };
-  }
-
-  const unused = smsCostPesewas(message, Math.max(0, recipients.length - sentCount));
-  if (unused > 0) {
-    try {
-      balancePesewas = await changeBalance(input.storeId, unused, 'refund', 'credit', recipients.length - sentCount, 'SMS was not sent');
-    } catch {
-      // The text was not sent. Keep the send error for the cashier.
+    const response = await fetch('/api/sms-wallet', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        action: 'send',
+        storeId: input.storeId,
+        userId: input.userId || useAuthStore.getState().currentUser?.id || '',
+        kind: input.kind,
+        recipients,
+        message,
+      }),
+    });
+    const result = await response.json() as { balancePesewas?: number; sentCount?: number; failedCount?: number; error?: string };
+    if (!response.ok) throw new Error(result.error || `SMS request failed (${response.status}).`);
+    const sentCount = Math.min(recipients.length, Math.max(0, Number(result.sentCount) || 0));
+    if (Number.isFinite(result.balancePesewas)) {
+      balancePesewas = Number(result.balancePesewas);
+      await remember(input.storeId, balancePesewas);
     }
+    return { ok: sentCount > 0, sentCount, failedCount: recipients.length - sentCount, recipientCount: recipients.length, balancePesewas, retryable: false };
+  } catch (error) {
+    const text = error instanceof Error ? error.message : 'Could not send the text.';
+    return { ok: false, error: text, sentCount: 0, failedCount: recipients.length, recipientCount: recipients.length, balancePesewas, retryable: retryableMessage(text) };
   }
-  const error = sent.error || 'Could not send the text.';
-  return {
-    ok: false,
-    error,
-    sentCount,
-    failedCount: recipients.length - sentCount,
-    recipientCount: recipients.length,
-    balancePesewas,
-    retryable: retryableMessage(error),
-  };
 }
 
 /** Admin confirmation that Paystack already collected this SMS top-up. */

@@ -39,7 +39,7 @@ import {
   subscriptionStatusLabel,
 } from '@/lib/subscription';
 import {
-  loadPlatformSettings,
+  loadAdminPlatformSettings,
   savePlatformSettings,
   type PlatformSettings,
 } from '@/lib/platformSettings';
@@ -94,6 +94,7 @@ export default function AdminDashboardPage({ onLogout }: AdminDashboardPageProps
   const [contactEmail, setContactEmail] = useState('');
   const [mnotifyApiKey, setMnotifyApiKey] = useState('');
   const [mnotifySenderId, setMnotifySenderId] = useState('Adimat');
+  const [mnotifyConfigured, setMnotifyConfigured] = useState(false);
   const [savingContact, setSavingContact] = useState(false);
   const [reportFrom, setReportFrom] = useState(defaultReportFromDate);
   const [reportTo, setReportTo] = useState(defaultReportToDate);
@@ -150,12 +151,17 @@ export default function AdminDashboardPage({ onLogout }: AdminDashboardPageProps
   }, [weekStart]);
 
   const refreshPlatformSettings = useCallback(async () => {
-    const settings = await loadPlatformSettings(true);
-    setPlatformSettings(settings);
-    setContactWhatsapp(settings.contact_whatsapp);
-    setContactEmail(settings.contact_email);
-    setMnotifyApiKey(settings.mnotify_api_key);
-    setMnotifySenderId(settings.mnotify_sender_id || 'Adimat');
+    try {
+      const settings = await loadAdminPlatformSettings();
+      setPlatformSettings(settings);
+      setContactWhatsapp(settings.contact_whatsapp);
+      setContactEmail(settings.contact_email);
+      setMnotifyApiKey('');
+      setMnotifyConfigured(settings.mnotify_configured === true);
+      setMnotifySenderId(settings.mnotify_sender_id || 'Adimat');
+    } catch (error) {
+      setStatusMsg(error instanceof Error ? error.message : 'Platform settings could not be loaded.');
+    }
   }, []);
 
   useEffect(() => {
@@ -208,6 +214,8 @@ export default function AdminDashboardPage({ onLogout }: AdminDashboardPageProps
       setStatusMsg(result.error || 'Failed to save contact settings');
     } else {
       setPlatformSettings(result.settings || null);
+      setMnotifyConfigured(result.settings?.mnotify_configured === true);
+      setMnotifyApiKey('');
       setStatusMsg('Admin contact and notification settings saved.');
     }
     setSavingContact(false);
@@ -1344,7 +1352,7 @@ export default function AdminDashboardPage({ onLogout }: AdminDashboardPageProps
               </div>
               <p className="text-[11px] text-slate-500">
                 Get an API key from mNotify. SMS is sent to each store’s Support Phone (or MoMo number)
-                on activation and once when expiry is within 7 days.
+                on activation and once when expiry is within 7 days. The provider key stays server-side.
               </p>
               <p className="text-[11px] text-amber-800">
                 For 403 errors, enable the API v2 key in mNotify’s Developer settings and confirm this sender ID is approved.
@@ -1355,10 +1363,13 @@ export default function AdminDashboardPage({ onLogout }: AdminDashboardPageProps
                   type="password"
                   value={mnotifyApiKey}
                   onChange={(e) => setMnotifyApiKey(e.target.value)}
-                  placeholder="mNotify API key"
+                  placeholder={mnotifyConfigured ? 'Configured; enter only to replace' : 'mNotify API key'}
                   className="w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm font-mono"
                   autoComplete="off"
                 />
+                <p className="mt-1 text-[10px] text-slate-400">
+                  {mnotifyConfigured ? 'A server-side API key is configured.' : 'No server-side API key is configured yet.'}
+                </p>
               </div>
               <div>
                 <label className="text-[11px] font-medium text-slate-500 mb-1 block">Sender ID</label>

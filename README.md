@@ -101,7 +101,7 @@ A mobile-first Point of Sale (POS) and inventory management Progressive Web App 
 
 ### Prerequisites
 
-- Node.js 18+
+- Node.js 22.12+
 - npm or yarn
 
 ### Installation
@@ -130,9 +130,6 @@ VITE_SUPABASE_ANON_KEY=your-anon-key
 # Paystack Configuration
 VITE_PAYSTACK_PUBLIC_KEY=pk_live_your-public-key
 
-# Optional mNotify defaults for non-admin SMS alerts
-# VITE_MNOTIFY_API_KEY=
-# VITE_MNOTIFY_SENDER_ID=Adimat
 ```
 
 > **Note:** The app works fully offline without Supabase configured. Cloud sync and the **Administrator portal** require Supabase credentials.
@@ -143,9 +140,13 @@ Platform admins sign in with the administrator PIN only; admin login does not se
 
 Campaign management uses that PIN-only session through the Vercel API route. Apply `supabase-migrate-promotional-campaigns.sql`, then make sure the Vercel project has these environment variables:
 
-- `VITE_ADMIN_PIN` — the admin PIN already configured in Vercel.
+- `ADMIN_PORTAL_PIN` — the administrator PIN as a private server environment variable. The legacy `VITE_ADMIN_PIN` server lookup remains supported for existing deployments.
+- `ADMIN_RECOVERY_PIN` — optional 4-digit store recovery PIN, checked only by the Vercel API and rate-limited by IP.
 - `VITE_SUPABASE_URL` — the existing Supabase project URL.
 - `SUPABASE_SERVICE_ROLE_KEY` — the Supabase service-role key as a private Vercel environment variable (not prefixed with `VITE_`).
+- `MNOTIFY_API_KEY` — optional private server environment variable for SMS sending. Never use a `VITE_` prefix for provider credentials.
+
+Apply [`supabase-migrate-platform-settings-private.sql`](./supabase-migrate-platform-settings-private.sql) to allow public contact settings while restricting the mNotify credential to server-side access. It also creates private server tables for deduplicated subscription notices and PIN reset OTPs. The administrator Contact page saves the credential through a session-checked Vercel API route.
 
 The API function uses Supabase service credentials server-side to write campaigns. Do not expose the service-role key to browser code or open campaign write policies to `anon`. Vercel automatically deploys the API route with the app.
 
@@ -299,8 +300,9 @@ The build outputs `index.html` plus hashed, on-demand JavaScript and CSS assets 
 ### Vercel (Recommended)
 
 1. Connect your repository to Vercel
-2. Add environment variables in the Vercel dashboard
-3. Deploy
+2. Keep the POS project Root Directory at the repository root. Set Node.js to 22.x.
+3. Add environment variables in the Vercel dashboard. Configure `CRON_SECRET` or `CLOUD_SYNC_REMINDER_CRON_SECRET` so the daily reminder cron can authenticate.
+4. Deploy. Deploy the separate storefront from `ghana-e-commerce-pwa-development/` as its own Vercel project.
 
 ### Static Hosting
 

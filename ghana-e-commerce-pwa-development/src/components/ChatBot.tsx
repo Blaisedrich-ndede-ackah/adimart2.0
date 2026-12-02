@@ -3,8 +3,6 @@ import { MessageCircle, X, Send, Bot, User, Loader2 } from 'lucide-react';
 import type { ChatMessage } from '@/lib/types';
 import { useAdimartStore } from '@/lib/AdimartProvider';
 
-const GEMINI_API_KEY = import.meta.env.VITE_GEMINI_API_KEY || '';
-
 function systemPrompt(brand: string): string {
   return `You are a friendly and helpful shopping assistant for ${brand}, an online store based in Ghana and powered by Adimat. You help customers with:
 - Product recommendations
@@ -15,6 +13,8 @@ function systemPrompt(brand: string): string {
 
 Be concise, friendly, and helpful. If you don't know specific product details, suggest the customer browse the shop or contact support.`;
 }
+
+void systemPrompt;
 
 export default function ChatBot() {
   const { store } = useAdimartStore();
@@ -65,35 +65,6 @@ export default function ChatBot() {
 
     try {
       let reply = '';
-
-      if (GEMINI_API_KEY) {
-        const response = await fetch(
-          `https://generativelanguage.googleapis.com/v1beta/models/gemini-1.5-flash:generateContent?key=${GEMINI_API_KEY}`,
-          {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              system_instruction: { parts: [{ text: systemPrompt(brand) }] },
-              contents: [
-                ...messages.map((m) => ({
-                  role: m.role === 'assistant' ? 'model' : 'user',
-                  parts: [{ text: m.content }],
-                })),
-                { role: 'user', parts: [{ text: input.trim() }] },
-              ],
-              generationConfig: {
-                temperature: 0.7,
-                maxOutputTokens: 500,
-              },
-            }),
-          }
-        );
-
-        if (response.ok) {
-          const data = await response.json();
-          reply = data.candidates?.[0]?.content?.parts?.[0]?.text || '';
-        }
-      }
 
       if (!reply) {
         reply = getLocalReply(input.trim(), brand);

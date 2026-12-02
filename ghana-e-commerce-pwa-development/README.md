@@ -23,8 +23,9 @@ npm run dev
 | `VITE_SUPABASE_ANON_KEY` | Adimat anon key |
 | `VITE_ADIMAT_STORE_SLUG` | This store’s e-commerce slug from Adimat |
 | `VITE_PAYSTACK_PUBLIC_KEY` | Optional. Cash on delivery still works without it. |
-| `VITE_GEMINI_API_KEY` | Optional shopping assistant |
 
 In Adimat, turn e-commerce on, set the same slug, and mark the products that should appear here as **Sell online**. Fulfill or cancel the order in Adimat. Stock is deducted there when the order is fulfilled.
 
 Deploy this folder as its own site. Add the public URL in Adimat under Online shop → links if you want the POS to share it.
+
+The shopping assistant uses its built-in local replies. Do not add private provider keys as `VITE_` variables; Vite embeds those values in browser assets.

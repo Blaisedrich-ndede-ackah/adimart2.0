@@ -330,6 +330,40 @@ export default async function handler(request: ApiRequest, response: ApiResponse
     const body = objectBody(request.body);
     const action = requiredString(body.action, 'Action');
 
+    if (action === 'verify-recovery-pin') {
+      const recoveryPin = process.env.ADMIN_RECOVERY_PIN;
+      if (!recoveryPin || !/^\d{4}$/.test(recoveryPin)) {
+        response.status(503).json({ error: 'Store recovery is not configured in Vercel.' });
+        return;
+      }
+      const db = tryServiceDatabase();
+      if (!db) {
+        response.status(503).json({ error: 'Store recovery needs server-side Supabase configuration.' });
+        return;
+      }
+      const ip = clientIp(request);
+      const locked = await loginIsLocked(db, ip);
+      if (locked === 'unavailable') {
+        response.status(503).json({ error: 'Store recovery rate limiting is not available.' });
+        return;
+      }
+      if (locked) {
+        response.status(429).json({ error: LOCK_MESSAGE });
+        return;
+      }
+      if (typeof body.pin !== 'string' || !pinMatches(body.pin, recoveryPin)) {
+        if (await recordLoginFailure(db, ip)) {
+          response.status(429).json({ error: LOCK_MESSAGE });
+          return;
+        }
+        response.status(401).json({ error: 'Invalid recovery PIN.' });
+        return;
+      }
+      await clearLoginFailures(db, ip);
+      response.status(200).json({ authorized: true });
+      return;
+    }
+
     if (action === 'login') {
       const adminPin = process.env.ADMIN_PORTAL_PIN || process.env.VITE_ADMIN_PIN;
       if (!adminPin) throw new Error('The admin PIN is not configured in Vercel as ADMIN_PORTAL_PIN.');

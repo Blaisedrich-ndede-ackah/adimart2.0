@@ -239,8 +239,8 @@ export async function settleSmsTopup(charge: {
 }
 
 async function mnotifyConfig(): Promise<{ key: string; sender: string }> {
-  let key = cleanEnv(process.env.MNOTIFY_API_KEY || process.env.VITE_MNOTIFY_API_KEY);
-  let sender = cleanEnv(process.env.MNOTIFY_SENDER_ID || process.env.VITE_MNOTIFY_SENDER_ID) || 'Adimat';
+  let key = cleanEnv(process.env.MNOTIFY_API_KEY);
+  let sender = cleanEnv(process.env.MNOTIFY_SENDER_ID) || 'Adimat';
   const { data } = await service()
     .from('platform_settings')
     .select('mnotify_api_key, mnotify_sender_id')
