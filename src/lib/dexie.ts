@@ -1775,15 +1775,29 @@ async function upgradeLegacyPinHash(user: LocalUser, pin: string): Promise<void>
   const legacyHash = user.pin_hash;
   if (isModernPinHash(legacyHash)) return;
   const upgraded = await hashUserPin(pin);
-  await db.users.update(user.id, { pin_hash: upgraded });
+  await db.users.update(user.id, { pin_hash: upgraded, synced: 0, pin_dirty: 1 });
   user.pin_hash = upgraded;
+  user.synced = 0;
+  user.pin_dirty = 1;
   if (!isSupabaseConfigured()) return;
-  const { error } = await supabase
-    .from('users')
-    .update({ pin_hash: upgraded })
-    .eq('id', user.id)
-    .eq('pin_hash', legacyHash);
-  if (error) console.warn('[Auth] Could not upgrade PIN hash in cloud:', error.message);
+  void (async () => {
+    try {
+      const { error } = await supabase
+        .from('users')
+        .update({ pin_hash: upgraded })
+        .eq('id', user.id)
+        .eq('pin_hash', legacyHash);
+      if (error) {
+        console.warn('[Auth] Could not upgrade PIN hash in cloud:', error.message);
+        return;
+      }
+      await db.users.update(user.id, { synced: 1, pin_dirty: 0 });
+      user.synced = 1;
+      user.pin_dirty = 0;
+    } catch (error) {
+      console.warn('[Auth] Could not upgrade PIN hash in cloud:', error);
+    }
+  })();
 }
 
 async function findUserMatchingPin<T extends LocalUser>(candidates: T[], pin: string): Promise<T | null> {

@@ -197,7 +197,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       clearAllWarehouseSessions();
       await setCurrentUserId(user.id);
       touchLastActivity(storeId);
-      const store = (await pullAdminStoreLimits(storeId)) || (await getCurrentStore());
+      const store = await getCurrentStore();
       void refreshStockFromCloud();
       set({ 
         currentUser: user, 
@@ -207,6 +207,9 @@ export const useAuthStore = create<AuthState>((set, get) => ({
         loginEvent: get().loginEvent + 1,
       });
       if (store?.id) {
+        refreshLimitsInBackground(store.id, (updated) => {
+          if (get().currentStore?.id === store.id) set({ currentStore: updated });
+        });
         recordLogin({
           storeId: store.id,
           storeName: store.name,
@@ -231,9 +234,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     await setCurrentUserId(owner.id);
     const storeId = await getCurrentStoreId();
     if (storeId) touchLastActivity(storeId);
-    const store = storeId
-      ? (await pullAdminStoreLimits(storeId)) || (await getCurrentStore())
-      : await getCurrentStore();
+    const store = await getCurrentStore();
     void refreshStockFromCloud();
     set({
       currentUser: owner,
@@ -242,6 +243,11 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       loginError: '',
       loginEvent: get().loginEvent + 1,
     });
+    if (store?.id) {
+      refreshLimitsInBackground(store.id, (updated) => {
+        if (get().currentStore?.id === store.id) set({ currentStore: updated });
+      });
+    }
     if (store?.id) {
       recordLogin({
         storeId: store.id,
@@ -275,14 +281,16 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     useCartStore.getState().clearParkedCarts();
     const store = await switchToStore(storeId);
     // switchToStore clears persisted user via setCurrentStoreId
-    const refreshed = (await pullAdminStoreLimits(storeId)) || store;
-    applyStoreLanguageDefault(refreshed.preferred_language);
+    applyStoreLanguageDefault(store.preferred_language);
     set({
-      currentStore: refreshed,
+      currentStore: store,
       currentUser: null,
       isAuthenticated: false,
       isStoreSetup: true,
       loginError: '',
+    });
+    refreshLimitsInBackground(storeId, (updated) => {
+      if (get().currentStore?.id === storeId) set({ currentStore: updated });
     });
   },
 

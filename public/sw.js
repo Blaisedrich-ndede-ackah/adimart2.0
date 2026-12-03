@@ -1,4 +1,4 @@
-const CACHE_NAME = 'adimat-v16';
+const CACHE_NAME = 'adimat-v17-__PRECACHE_BUILD_ID__';
 const CAMPAIGN_MEDIA_CACHE = 'adimat-campaign-media-v1';
 const OFFLINE_URL = '/';
 const PRECACHE_MANIFEST_URL = '/precache-manifest.json';

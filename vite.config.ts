@@ -1,3 +1,5 @@
+import { createHash } from "node:crypto";
+import { readFile, writeFile } from "node:fs/promises";
 import path from "path";
 import { fileURLToPath } from "url";
 import tailwindcss from "@tailwindcss/vite";
@@ -131,9 +133,13 @@ async function handleCampaignApi(
 }
 
 function offlinePrecacheManifest(): Plugin {
+  let outputDirectory = path.resolve(__dirname, "dist");
   return {
     name: "adimat-offline-precache-manifest",
     apply: "build",
+    configResolved(config) {
+      outputDirectory = path.resolve(config.root, config.build.outDir);
+    },
     generateBundle(_options, bundle) {
       const assets = Object.values(bundle)
         .filter((entry) => entry.type === "chunk" || (entry.type === "asset" && !entry.fileName.endsWith(".html")))
@@ -144,6 +150,17 @@ function offlinePrecacheManifest(): Plugin {
         fileName: "precache-manifest.json",
         source: JSON.stringify(assets),
       });
+    },
+    async closeBundle() {
+      const manifestPath = path.join(outputDirectory, "precache-manifest.json");
+      const workerPath = path.join(outputDirectory, "sw.js");
+      const manifest = await readFile(manifestPath, "utf8");
+      const worker = await readFile(workerPath, "utf8");
+      const buildId = createHash("sha256").update(manifest).digest("hex").slice(0, 12);
+      if (!worker.includes("__PRECACHE_BUILD_ID__")) {
+        throw new Error("The service worker build ID placeholder is missing.");
+      }
+      await writeFile(workerPath, worker.replaceAll("__PRECACHE_BUILD_ID__", buildId), "utf8");
     },
   };
 }
